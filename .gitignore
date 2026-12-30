@@ -17,3 +17,7 @@ Thumbs.db
 scratch/
 serdeslab_out/
 examples/out/
+node_modules/
+site-tests/.review/
+site-tests/pnpm-lock.yaml
+site-tests/package-lock.json

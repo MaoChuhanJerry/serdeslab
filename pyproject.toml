@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "serdeslab"
-version = "0.1.0"
-description = "Explore PAM4/NRZ serial links: eye diagrams, CTLE, least-squares FFE/DFE and timing bathtubs."
+version = "0.2.0"
+description = "Explore PAM4/NRZ serial links: eye diagrams, CTLE, least-squares FFE/DFE, timing bathtubs and parameter sweeps."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -43,6 +43,7 @@ dependencies = [
 Homepage = "https://github.com/MaoChuhanJerry/serdeslab"
 Repository = "https://github.com/MaoChuhanJerry/serdeslab"
 Issues = "https://github.com/MaoChuhanJerry/serdeslab/issues"
+Site = "https://maochuhanjerry.github.io/serdeslab/"
 
 [project.scripts]
 serdeslab = "serdeslab.cli:main"

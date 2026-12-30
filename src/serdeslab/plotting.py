@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -9,6 +11,7 @@ from typing import Sequence
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.ticker import NullLocator
 
 from .labels import format_rate
@@ -254,6 +257,148 @@ def plot_bathtub(
     )
     fig.text(0.985, 0.014, "serdeslab", color=FOOTER, fontsize=8.5, ha="right")
 
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(output, dpi=dpi, facecolor=BG)
+    plt.close(fig)
+    return output
+
+
+def _grid_edges(values: np.ndarray) -> np.ndarray:
+    if values.size == 1:
+        return np.array([values[0] - 0.5, values[0] + 0.5], dtype=float)
+    mids = 0.5 * (values[:-1] + values[1:])
+    first = values[0] - (mids[0] - values[0])
+    last = values[-1] + (values[-1] - mids[-1])
+    return np.concatenate(([first], mids, [last]))
+
+
+def _short_number(value: float) -> str:
+    return f"{value:.4g}"
+
+
+def plot_sweep(
+    x_values: np.ndarray,
+    y_values: np.ndarray,
+    values: np.ndarray,
+    path: str | Path,
+    *,
+    x_label: str,
+    y_label: str,
+    metric_label: str,
+    log_scale: bool = False,
+    value_format: Callable[[float], str] | None = None,
+    title: str | None = None,
+    subtitle: str | None = None,
+    annotate: bool = True,
+    dpi: int = 160,
+) -> Path:
+    """Write a two-dimensional heat map of a link metric.
+
+    ``title`` and ``subtitle`` are optional so the same function can produce
+    a clean plate for a web page.
+    """
+
+    x = np.asarray(x_values, dtype=float)
+    y = np.asarray(y_values, dtype=float)
+    field = np.asarray(values, dtype=float)
+    if x.ndim != 1 or y.ndim != 1 or x.size == 0 or y.size == 0:
+        raise ValueError("sweep axes must be non-empty one-dimensional arrays")
+    if field.shape != (y.size, x.size):
+        raise ValueError("values must have shape (len(y_values), len(x_values))")
+    if not np.all(np.isfinite(field)):
+        raise ValueError("sweep values must be finite")
+
+    order_x = np.argsort(x)
+    order_y = np.argsort(y)
+    x = x[order_x]
+    y = y[order_y]
+    field = field[order_y][:, order_x]
+    if np.any(np.diff(x) <= 0) or np.any(np.diff(y) <= 0):
+        raise ValueError("sweep axes must contain unique values")
+
+    display = np.log10(np.maximum(field, 1e-30)) if log_scale else field
+
+    has_header = bool(title or subtitle)
+    axes_top = 0.78 if has_header else 0.935
+    fig = plt.figure(figsize=(10.8, 6.2), facecolor=BG)
+    ax = fig.add_axes([0.095, 0.15, 0.75, axes_top - 0.15])
+    cax = fig.add_axes([0.862, 0.15, 0.022, axes_top - 0.15])
+    _style_axes(ax)
+    if title:
+        fig.text(0.095, 0.958, title, color=FG, fontsize=17, fontweight="bold")
+    if subtitle:
+        fig.text(0.095, 0.916, subtitle, color=MUTED, fontsize=9.8)
+
+    cmap = LinearSegmentedColormap.from_list(
+        "serdeslab_sweep",
+        ["#081225", "#11354d", "#1d6872", "#77b9a7", "#e7d8a7", "#f3aa4e"],
+    )
+    low = float(display.min())
+    high = float(display.max())
+    if high <= low:
+        high = low + 1.0
+    mesh = ax.pcolormesh(
+        _grid_edges(x),
+        _grid_edges(y),
+        display,
+        shading="flat",
+        cmap=cmap,
+        vmin=low,
+        vmax=high,
+        edgecolors="none",
+    )
+    ax.set_xlim(_grid_edges(x)[0], _grid_edges(x)[-1])
+    ax.set_ylim(_grid_edges(y)[0], _grid_edges(y)[-1])
+    ax.set_xticks(x)
+    ax.set_yticks(y)
+    ax.set_xticklabels([_short_number(value) for value in x])
+    ax.set_yticklabels([_short_number(value) for value in y])
+    ax.set_xlabel(x_label, color=MUTED, fontsize=10, labelpad=4)
+    ax.set_ylabel(y_label, color=MUTED, fontsize=10, labelpad=4)
+
+    if annotate and field.size <= 80:
+        formatter = value_format or (lambda value: f"{value:.3g}")
+        for iy, yv in enumerate(y):
+            for ix, xv in enumerate(x):
+                normalized = (display[iy, ix] - low) / (high - low)
+                color = "#071225" if normalized > 0.52 else "#ece7da"
+                ax.text(
+                    xv,
+                    yv,
+                    formatter(float(field[iy, ix])),
+                    ha="center",
+                    va="center",
+                    color=color,
+                    fontsize=8.6,
+                )
+
+    colorbar = fig.colorbar(mesh, cax=cax)
+    if log_scale:
+        span = high - low
+        step = max(1, int(round(span / 5.0)))
+        first = int(math.ceil(low / step)) * step
+        last = int(math.floor(high / step)) * step
+        exponents = list(range(first, last + 1, step))
+        if not exponents:
+            exponents = [low, high]
+        colorbar.set_ticks(exponents)
+        colorbar.set_ticklabels(
+            [
+                f"1e{exponent}"
+                if abs(exponent - round(exponent)) < 1e-9 and exponent != 0
+                else ("1" if abs(exponent) < 1e-9 else format_rate(10.0**exponent))
+                for exponent in exponents
+            ]
+        )
+        colorbar.set_label(f"{metric_label} (log scale)", color=MUTED, fontsize=9)
+    else:
+        colorbar.set_label(metric_label, color=MUTED, fontsize=9)
+    colorbar.ax.tick_params(colors=MUTED, labelsize=8.5, length=3, width=0.7)
+    colorbar.outline.set_edgecolor(SPINE)
+    colorbar.outline.set_linewidth(0.8)
+
+    fig.text(0.985, 0.014, "serdeslab", color=FOOTER, fontsize=8.5, ha="right")
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=dpi, facecolor=BG)

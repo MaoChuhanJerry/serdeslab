@@ -1,0 +1,4 @@
+GalaxyJS 4.0.0
+Source: https://github.com/Edwson/GalaxyJS
+Pinned commit: 55c33efb1d4992a23a47aa6346c9fbe0125dff18
+License: MIT (see LICENSE in this folder)

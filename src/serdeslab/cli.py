@@ -7,6 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
+import numpy as np
+
 from . import __version__
 from .labels import (
     equalization_label,
@@ -18,17 +20,38 @@ from .labels import (
 from .link import LinkConfig, LinkResult, simulate
 from .metrics import LinkMetrics, evaluate_link
 from .patterns import PRBS_TAPS
+from .sweep import sweep_link
 
 DEFAULT_TARGET_SER = 1e-12
 DEFAULT_BATHTUB_POINTS = 201
 DEFAULT_DPI = 160
 
+SWEEP_PARAMS = {"bw": "channel_bw", "snr": "snr_db", "ctle": "ctle_db"}
+SWEEP_RANGES = {
+    "bw": (0.20, 0.40, 5),
+    "snr": (20.0, 32.0, 4),
+    "ctle": (0.0, 12.0, 4),
+}
+SWEEP_AXIS_LABELS = {
+    "channel_bw": "Channel -3 dB bandwidth / baud",
+    "snr_db": "SNR / dB",
+    "ctle_db": "CTLE peaking / dB",
+}
+SWEEP_METRIC_LABELS = {
+    "gaussian_ser": "Gaussian SER",
+    "measured_ser": "measured SER",
+    "eye_width": "eye width",
+    "eye_height": "eye height",
+}
+SWEEP_LOG_METRICS = {"gaussian_ser", "measured_ser"}
+
 EPILOG = """examples:
   serdeslab demo
   serdeslab run --mod pam4 --bw 0.30 --snr 25 --ctle 6 --ffe 7
   serdeslab run --mod pam4 --bw 0.28 --snr 24 --ctle 6 --ffe 7 --dfe 2
-  serdeslab run --mod nrz --bw 0.35 --snr 20 --ctle 4 --ffe 5 --rj 0.02
   serdeslab run --mod pam4 --no-noise --ctle 0 --ffe 0 --dfe 0
+  serdeslab sweep
+  serdeslab sweep --x-param bw --x-start 0.20 --x-stop 0.40 --x-points 5 --y-param snr --y-start 20 --y-stop 32 --y-points 4 --metric eye_width
 """
 
 
@@ -522,6 +545,152 @@ def command_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_sweep_axis_options(
+    parser: argparse.ArgumentParser, axis: str, default_param: str
+) -> None:
+    parser.add_argument(
+        f"--{axis}-param",
+        choices=tuple(SWEEP_PARAMS),
+        default=default_param,
+        help=f"parameter on the {axis} axis (default: {default_param})",
+    )
+    parser.add_argument(
+        f"--{axis}-start",
+        type=float,
+        default=None,
+        help="first value on the axis (default depends on the parameter)",
+    )
+    parser.add_argument(
+        f"--{axis}-stop",
+        type=float,
+        default=None,
+        help="last value on the axis (default depends on the parameter)",
+    )
+    parser.add_argument(
+        f"--{axis}-points",
+        type=int,
+        default=None,
+        help="number of points on the axis",
+    )
+
+
+def _sweep_grid(args: argparse.Namespace, prefix: str) -> np.ndarray:
+    token = getattr(args, f"{prefix}_param")
+    default_start, default_stop, default_points = SWEEP_RANGES[token]
+    start = getattr(args, f"{prefix}_start")
+    stop = getattr(args, f"{prefix}_stop")
+    points = getattr(args, f"{prefix}_points")
+    start = default_start if start is None else start
+    stop = default_stop if stop is None else stop
+    points = default_points if points is None else points
+    if not np.isfinite(start) or not np.isfinite(stop):
+        raise ValueError("sweep bounds must be finite")
+    if points < 2:
+        raise ValueError("sweep points must be at least 2")
+    if start >= stop:
+        raise ValueError("sweep start must be less than sweep stop")
+    return np.linspace(float(start), float(stop), int(points))
+
+
+def _sweep_description(config: LinkConfig, swept_fields: set[str]) -> str:
+    parts = [
+        f"PRBS{config.prbs_order}",
+        f"{config.n_symbols:,} symbols",
+        f"{config.sps} samples/UI",
+    ]
+    if "channel_bw" not in swept_fields:
+        parts.append(
+            f"channel BW {config.channel_bw:g}x baud, order {config.channel_order}"
+        )
+    if "snr_db" not in swept_fields:
+        parts.append("noise-free" if config.snr_db is None else f"SNR {config.snr_db:g} dB")
+    eq_parts: list[str] = []
+    if "ctle_db" not in swept_fields and config.ctle_db > 0:
+        eq_parts.append(f"CTLE {config.ctle_db:g} dB")
+    if config.ffe_taps > 0:
+        eq_parts.append(f"{config.ffe_taps}-tap FFE")
+    if config.dfe_taps > 0:
+        eq_parts.append(f"{config.dfe_taps}-tap DFE")
+    if eq_parts:
+        parts.append(" + ".join(eq_parts))
+    if config.rj_ui > 0:
+        parts.append(f"RJ {config.rj_ui:g} UI rms")
+    if config.dj_ui > 0:
+        parts.append(f"DJ {config.dj_ui:g} UI")
+    return " | ".join(parts)
+
+
+def _format_sweep_value(metric: str, value: float) -> str:
+    if metric in SWEEP_LOG_METRICS:
+        return format_rate(value)
+    if metric == "eye_width":
+        return f"{value:.3f}"
+    return f"{value:.2f}"
+
+
+def command_sweep(args: argparse.Namespace) -> int:
+    config = _config_from_args(args)
+    x_field = SWEEP_PARAMS[args.x_param]
+    y_field = SWEEP_PARAMS[args.y_param]
+    if x_field == y_field:
+        raise ValueError("x and y must sweep different parameters")
+    x_values = _sweep_grid(args, "x")
+    y_values = _sweep_grid(args, "y")
+    metric = args.metric
+    metric_label = SWEEP_METRIC_LABELS[metric]
+
+    print(scenario_title(config))
+    print(_sweep_description(config, {x_field, y_field}))
+    print(
+        f"Sweeping {x_values.size} x {y_values.size} = "
+        f"{x_values.size * y_values.size} link configurations; "
+        f"metric: {metric_label}"
+    )
+
+    grid = sweep_link(
+        config,
+        x_param=x_field,
+        x_values=x_values,
+        y_param=y_field,
+        y_values=y_values,
+        target_ser=args.target_ser,
+        n_offsets=args.bathtub_points,
+    )
+    values = grid.metric_array(metric)
+
+    headers = ["y \\ x", *[f"{value:.4g}" for value in grid.x_values]]
+    rows = [
+        [f"{y:.4g}", *[_format_sweep_value(metric, value) for value in values[iy]]]
+        for iy, y in enumerate(grid.y_values)
+    ]
+    _print_table(headers, rows)
+
+    plotting = _get_plotting()
+    out_path = Path(args.out)
+    csv_path = Path(args.csv) if args.csv else out_path.with_suffix(".csv")
+    grid.write_csv(csv_path)
+    plot_path = plotting.plot_sweep(
+        grid.x_values,
+        grid.y_values,
+        values,
+        out_path,
+        x_label=SWEEP_AXIS_LABELS[x_field],
+        y_label=SWEEP_AXIS_LABELS[y_field],
+        metric_label=metric_label,
+        log_scale=metric in SWEEP_LOG_METRICS,
+        value_format=lambda value: _format_sweep_value(metric, value),
+        title=f"{scenario_title(config)} - {metric_label} sweep",
+        subtitle=(
+            f"{_sweep_description(config, {x_field, y_field})} | "
+            f"target SER {format_rate(args.target_ser)}"
+        ),
+        dpi=args.dpi,
+    )
+    print(f"Wrote {plot_path}")
+    print(f"Wrote {csv_path}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="serdeslab",
@@ -603,6 +772,40 @@ def _build_parser() -> argparse.ArgumentParser:
         "--dpi", type=int, default=DEFAULT_DPI, help="PNG resolution"
     )
     demo.set_defaults(func=command_demo)
+
+    sweep = subparsers.add_parser(
+        "sweep",
+        help="sweep a metric across channel bandwidth, SNR or CTLE",
+        description=(
+            "Simulate a two-dimensional grid of link configurations and write "
+            "a heat map and CSV. The default grid is quick to run: 6,000 "
+            "symbols, 16 samples/UI and 61 bathtub offsets."
+        ),
+    )
+    _add_config_options(sweep)
+    sweep.set_defaults(n_symbols=6000, sps=16, bathtub_points=61)
+    _add_sweep_axis_options(sweep, "x", "bw")
+    _add_sweep_axis_options(sweep, "y", "snr")
+    sweep.add_argument(
+        "--metric",
+        choices=tuple(SWEEP_METRIC_LABELS),
+        default="gaussian_ser",
+        help="metric shown in the heat map (all metrics go to the CSV)",
+    )
+    sweep.add_argument(
+        "--out",
+        default="serdeslab_out/sweep.png",
+        help="heat-map output path (default: serdeslab_out/sweep.png)",
+    )
+    sweep.add_argument(
+        "--csv",
+        default=None,
+        help="CSV output path (default: the heat-map path with .csv)",
+    )
+    sweep.add_argument(
+        "--dpi", type=int, default=DEFAULT_DPI, help="PNG resolution"
+    )
+    sweep.set_defaults(func=command_sweep)
 
     return parser
 
