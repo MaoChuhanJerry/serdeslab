@@ -1,0 +1,621 @@
+"""Command line interface for SerDesLab."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import replace
+from pathlib import Path
+from typing import Sequence
+
+from . import __version__
+from .labels import (
+    equalization_label,
+    format_baud,
+    format_rate,
+    scenario_line,
+    scenario_title,
+)
+from .link import LinkConfig, LinkResult, simulate
+from .metrics import LinkMetrics, evaluate_link
+from .patterns import PRBS_TAPS
+
+DEFAULT_TARGET_SER = 1e-12
+DEFAULT_BATHTUB_POINTS = 201
+DEFAULT_DPI = 160
+
+EPILOG = """examples:
+  serdeslab demo
+  serdeslab run --mod pam4 --bw 0.30 --snr 25 --ctle 6 --ffe 7
+  serdeslab run --mod pam4 --bw 0.28 --snr 24 --ctle 6 --ffe 7 --dfe 2
+  serdeslab run --mod nrz --bw 0.35 --snr 20 --ctle 4 --ffe 5 --rj 0.02
+  serdeslab run --mod pam4 --no-noise --ctle 0 --ffe 0 --dfe 0
+"""
+
+
+def _get_plotting():
+    # Only pay the matplotlib import (and force a headless backend) when the
+    # user actually asks for plots.
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from . import plotting
+
+    return plotting
+
+
+def _add_config_options(parser: argparse.ArgumentParser) -> None:
+    defaults = LinkConfig()
+    parser.add_argument(
+        "--mod",
+        choices=("pam4", "nrz"),
+        default=defaults.modulation,
+        help="modulation (default: pam4)",
+    )
+    parser.add_argument(
+        "--baud",
+        type=float,
+        default=defaults.baud,
+        help="symbol rate in baud (default: 112e9)",
+    )
+    parser.add_argument(
+        "--symbols",
+        dest="n_symbols",
+        type=int,
+        default=defaults.n_symbols,
+        help="payload symbols, split into training and evaluation halves",
+    )
+    parser.add_argument(
+        "--sps",
+        type=int,
+        default=defaults.sps,
+        help="simulation samples per symbol/UI",
+    )
+    parser.add_argument(
+        "--prbs",
+        type=int,
+        choices=tuple(sorted(PRBS_TAPS)),
+        default=defaults.prbs_order,
+        help="PRBS order",
+    )
+    parser.add_argument(
+        "--bw",
+        type=float,
+        default=defaults.channel_bw,
+        help="channel -3 dB bandwidth as a fraction of baud (0.5 = Nyquist)",
+    )
+    parser.add_argument(
+        "--channel-order",
+        type=int,
+        default=defaults.channel_order,
+        help="Butterworth channel order",
+    )
+    parser.add_argument(
+        "--snr",
+        type=float,
+        default=defaults.snr_db if defaults.snr_db is not None else 30.0,
+        help="Es/N0 in dB, relative to average transmitted symbol power",
+    )
+    parser.add_argument(
+        "--no-noise",
+        action="store_true",
+        help="disable receiver noise (overrides --snr)",
+    )
+    parser.add_argument(
+        "--ctle",
+        type=float,
+        default=defaults.ctle_db,
+        help="CTLE high-frequency peaking in dB (0 disables)",
+    )
+    parser.add_argument(
+        "--ctle-zero",
+        type=float,
+        default=defaults.ctle_zero,
+        help="CTLE zero frequency as a fraction of baud",
+    )
+    parser.add_argument(
+        "--ffe",
+        dest="ffe_taps",
+        type=int,
+        default=defaults.ffe_taps,
+        help="number of least-squares FFE taps (0 disables)",
+    )
+    parser.add_argument(
+        "--ffe-delay",
+        type=int,
+        default=defaults.ffe_delay,
+        help="FFE target-symbol delay in UI (default: taps // 2)",
+    )
+    parser.add_argument(
+        "--dfe",
+        dest="dfe_taps",
+        type=int,
+        default=defaults.dfe_taps,
+        help="number of decision-feedback taps (0 disables)",
+    )
+    parser.add_argument(
+        "--rj",
+        type=float,
+        default=defaults.rj_ui,
+        help="random clock jitter, rms in UI",
+    )
+    parser.add_argument(
+        "--dj",
+        type=float,
+        default=defaults.dj_ui,
+        help="sinusoidal clock jitter, peak in UI",
+    )
+    parser.add_argument(
+        "--dj-freq",
+        type=float,
+        default=defaults.dj_freq,
+        help="DJ frequency in cycles per UI",
+    )
+    parser.add_argument(
+        "--training-fraction",
+        type=float,
+        default=defaults.training_fraction,
+        help="fraction of payload symbols used for training",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=defaults.seed,
+        help="random seed for noise and jitter",
+    )
+    parser.add_argument(
+        "--margin",
+        type=int,
+        default=defaults.margin,
+        help="zero padding symbols at each end of the payload",
+    )
+    parser.add_argument(
+        "--target-ser",
+        type=float,
+        default=DEFAULT_TARGET_SER,
+        help="SER used to quote eye width (default: 1e-12)",
+    )
+    parser.add_argument(
+        "--bathtub-points",
+        type=int,
+        default=DEFAULT_BATHTUB_POINTS,
+        help="number of bathtub sampling offsets",
+    )
+
+
+def _config_from_args(args: argparse.Namespace) -> LinkConfig:
+    return LinkConfig(
+        modulation=args.mod,
+        baud=args.baud,
+        n_symbols=args.n_symbols,
+        sps=args.sps,
+        prbs_order=args.prbs,
+        channel_bw=args.bw,
+        channel_order=args.channel_order,
+        snr_db=None if args.no_noise else args.snr,
+        ctle_db=args.ctle,
+        ctle_zero=args.ctle_zero,
+        ffe_taps=args.ffe_taps,
+        ffe_delay=args.ffe_delay,
+        dfe_taps=args.dfe_taps,
+        rj_ui=args.rj,
+        dj_ui=args.dj,
+        dj_freq=args.dj_freq,
+        training_fraction=args.training_fraction,
+        seed=args.seed,
+        margin=args.margin,
+    )
+
+
+def _print_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
+    columns = len(headers)
+    widths = [
+        max(len(headers[i]), *(len(row[i]) for row in rows)) for i in range(columns)
+    ]
+    print("  ".join(headers[i].ljust(widths[i]) for i in range(columns)))
+    print("  ".join("-" * widths[i] for i in range(columns)))
+    for row in rows:
+        print("  ".join(row[i].ljust(widths[i]) for i in range(columns)))
+
+
+def _print_run_summary(
+    config: LinkConfig, result: LinkResult, metrics: LinkMetrics
+) -> None:
+    print(scenario_title(config))
+    print(scenario_line(config))
+    print(f"Equalization: {equalization_label(config, include_dfe=True)}")
+    print(
+        "Timing: "
+        f"phase {result.timing.phase}/{config.sps} samples, "
+        f"delay {result.timing.delay} symbols"
+    )
+    if result.noise_sigma is not None:
+        print(
+            f"Rx noise: sigma {result.noise_sigma:.4g} level units "
+            f"(SNR {config.snr_db:g} dB)"
+        )
+    if config.ffe_taps > 0:
+        taps = " ".join(f"{tap:.4g}" for tap in result.ffe)
+        print(f"FFE ({config.ffe_taps} taps, delay {result.ffe_delay} UI): {taps}")
+    else:
+        print("FFE: bypass")
+    if result.dfe.size > 0:
+        taps = " ".join(f"{tap:.4g}" for tap in result.dfe)
+        print(f"DFE ({config.dfe_taps} taps): {taps}")
+    print(f"Measured SER (before DFE): {format_rate(metrics.measured_ser)}")
+    if metrics.measured_ser_dfe is not None:
+        print(f"Measured SER (after DFE): {format_rate(metrics.measured_ser_dfe)}")
+    print(f"Gaussian SER at center: {format_rate(metrics.gaussian_ser_center)}")
+    print(f"Eye height (3-sigma): {metrics.eye_height:.3f} level units")
+    print(
+        f"Eye width at SER {format_rate(metrics.target_ser)}: "
+        f"{metrics.eye_width:.3f} UI"
+    )
+
+
+def _color_for(config: LinkConfig, plotting) -> str:
+    if config.ffe_taps > 0:
+        return plotting.EQ_COLOR
+    if config.ctle_db > 0:
+        return plotting.CTLE_COLOR
+    return plotting.RAW_COLOR
+
+
+def _tag_for(config: LinkConfig) -> str:
+    baud = format_baud(config.baud).replace(" ", "").lower()
+    return f"{config.modulation}_{baud}"
+
+
+def command_run(args: argparse.Namespace) -> int:
+    config = _config_from_args(args)
+    result = simulate(config)
+    metrics = evaluate_link(
+        result,
+        target_ser=args.target_ser,
+        n_offsets=args.bathtub_points,
+    )
+    _print_run_summary(config, result, metrics)
+
+    if not args.no_plots:
+        plotting = _get_plotting()
+        outdir = Path(args.outdir)
+        tag = args.tag or _tag_for(config)
+        label = equalization_label(config)
+        if config.dfe_taps > 0:
+            label += " (eye pre-DFE)"
+        color = _color_for(config, plotting)
+        eye_path = plotting.plot_eyes(
+            [
+                plotting.EyePanel(
+                    result=result,
+                    metrics=metrics,
+                    label=label,
+                    color=color,
+                )
+            ],
+            outdir / f"eye_{tag}.png",
+            title=f"{scenario_title(config)} - eye diagram",
+            subtitle=scenario_line(config),
+            dpi=args.dpi,
+        )
+        bathtub_path = plotting.plot_bathtub(
+            [plotting.BathtubCurve(metrics=metrics, label=label, color=color)],
+            outdir / f"bathtub_{tag}.png",
+            title=f"Timing bathtub - {scenario_title(config)}",
+            subtitle=(
+                f"{scenario_line(config)} | "
+                f"dotted line = SER target {format_rate(metrics.target_ser)}"
+            ),
+            dpi=args.dpi,
+        )
+        print(f"Wrote {eye_path}")
+        print(f"Wrote {bathtub_path}")
+    return 0
+
+
+def _demo_rows(
+    entries: Sequence[tuple[str, LinkConfig, LinkMetrics, LinkResult]],
+) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for _, config, metrics, _ in entries:
+        rows.append(
+            [
+                equalization_label(config, include_dfe=True),
+                format_rate(metrics.measured_ser),
+                format_rate(metrics.gaussian_ser_center),
+                f"{metrics.eye_height:.2f}",
+                f"{metrics.eye_width:.3f}",
+            ]
+        )
+    return rows
+
+
+def _demo_table(
+    config: LinkConfig,
+    entries: Sequence[tuple[str, LinkConfig, LinkMetrics, LinkResult]],
+) -> None:
+    print()
+    print(scenario_title(config))
+    print(scenario_line(config))
+    headers = [
+        "configuration",
+        "measured SER",
+        "Gaussian SER",
+        "eye height",
+        f"eye width @ {format_rate(entries[0][2].target_ser)}",
+    ]
+    _print_table(headers, _demo_rows(entries))
+
+
+def command_demo(args: argparse.Namespace) -> int:
+    plotting = _get_plotting()
+    outdir = Path(args.outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    base = LinkConfig(
+        n_symbols=args.symbols,
+        sps=args.sps,
+        seed=args.seed,
+        dfe_taps=0,
+    )
+    base_raw = replace(base, ctle_db=0.0, ffe_taps=0)
+    base_ctle = replace(base, ffe_taps=0)
+    base_eq = base
+
+    def simulate_and_evaluate(config: LinkConfig):
+        result = simulate(config)
+        metrics = evaluate_link(
+            result,
+            target_ser=args.target_ser,
+            n_offsets=args.bathtub_points,
+        )
+        return result, metrics
+
+    raw_result, raw_metrics = simulate_and_evaluate(base_raw)
+    ctle_result, ctle_metrics = simulate_and_evaluate(base_ctle)
+    eq_result, eq_metrics = simulate_and_evaluate(base_eq)
+
+    pam4_panels = [
+        plotting.EyePanel(
+            result=raw_result,
+            metrics=raw_metrics,
+            label=equalization_label(base_raw),
+            color=plotting.RAW_COLOR,
+        ),
+        plotting.EyePanel(
+            result=ctle_result,
+            metrics=ctle_metrics,
+            label=equalization_label(base_ctle),
+            color=plotting.CTLE_COLOR,
+        ),
+        plotting.EyePanel(
+            result=eq_result,
+            metrics=eq_metrics,
+            label=equalization_label(base_eq),
+            color=plotting.EQ_COLOR,
+        ),
+    ]
+    subtitle = scenario_line(base)
+    files: list[Path] = []
+    files.append(
+        plotting.plot_eyes(
+            [pam4_panels[0], pam4_panels[2]],
+            outdir / "eye_pam4_compare.png",
+            title=f"{scenario_title(base)} - raw vs equalized",
+            subtitle=subtitle,
+            dpi=args.dpi,
+        )
+    )
+    files.append(
+        plotting.plot_eyes(
+            pam4_panels,
+            outdir / "eye_pam4_stages.png",
+            title=f"{scenario_title(base)} - equalization stages",
+            subtitle=subtitle,
+            dpi=args.dpi,
+        )
+    )
+    files.append(
+        plotting.plot_bathtub(
+            [
+                plotting.BathtubCurve(
+                    metrics=raw_metrics,
+                    label=equalization_label(base_raw),
+                    color=plotting.RAW_COLOR,
+                ),
+                plotting.BathtubCurve(
+                    metrics=ctle_metrics,
+                    label=equalization_label(base_ctle),
+                    color=plotting.CTLE_COLOR,
+                ),
+                plotting.BathtubCurve(
+                    metrics=eq_metrics,
+                    label=equalization_label(base_eq),
+                    color=plotting.EQ_COLOR,
+                ),
+            ],
+            outdir / "bathtub_pam4.png",
+            title=f"Timing bathtub - {scenario_title(base)}",
+            subtitle=(
+                f"{subtitle} | "
+                f"dotted line = SER target {format_rate(args.target_ser)}"
+            ),
+            dpi=args.dpi,
+        )
+    )
+
+    _demo_table(
+        base,
+        [
+            ("raw", base_raw, raw_metrics, raw_result),
+            ("ctle", base_ctle, ctle_metrics, ctle_result),
+            ("equalized", base_eq, eq_metrics, eq_result),
+        ],
+    )
+
+    if not args.skip_nrz:
+        # NRZ gets a more stressed channel so the raw eye is visibly closed.
+        nr_base = replace(
+            base, modulation="nrz", baud=56e9, channel_bw=0.20
+        )
+        nr_raw = replace(nr_base, ctle_db=0.0, ffe_taps=0)
+        nr_eq = replace(nr_base, dfe_taps=0)
+        nr_raw_result, nr_raw_metrics = simulate_and_evaluate(nr_raw)
+        nr_eq_result, nr_eq_metrics = simulate_and_evaluate(nr_eq)
+
+        files.append(
+            plotting.plot_eyes(
+                [
+                    plotting.EyePanel(
+                        result=nr_raw_result,
+                        metrics=nr_raw_metrics,
+                        label=equalization_label(nr_raw),
+                        color=plotting.RAW_COLOR,
+                    ),
+                    plotting.EyePanel(
+                        result=nr_eq_result,
+                        metrics=nr_eq_metrics,
+                        label=equalization_label(nr_eq),
+                        color=plotting.EQ_COLOR,
+                    ),
+                ],
+                outdir / "eye_nrz_compare.png",
+                title=f"{scenario_title(nr_base)} - raw vs equalized",
+                subtitle=scenario_line(nr_base),
+                dpi=args.dpi,
+            )
+        )
+        files.append(
+            plotting.plot_bathtub(
+                [
+                    plotting.BathtubCurve(
+                        metrics=nr_raw_metrics,
+                        label=equalization_label(nr_raw),
+                        color=plotting.RAW_COLOR,
+                    ),
+                    plotting.BathtubCurve(
+                        metrics=nr_eq_metrics,
+                        label=equalization_label(nr_eq),
+                        color=plotting.EQ_COLOR,
+                    ),
+                ],
+                outdir / "bathtub_nrz.png",
+                title=f"Timing bathtub - {scenario_title(nr_base)}",
+                subtitle=(
+                    f"{scenario_line(nr_base)} | "
+                    f"dotted line = SER target {format_rate(args.target_ser)}"
+                ),
+                dpi=args.dpi,
+            )
+        )
+        _demo_table(
+            nr_base,
+            [
+                ("raw", nr_raw, nr_raw_metrics, nr_raw_result),
+                ("equalized", nr_eq, nr_eq_metrics, nr_eq_result),
+            ],
+        )
+
+    print()
+    print("Wrote:")
+    for file in files:
+        print(f"  {file}")
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="serdeslab",
+        description=(
+            "Explore PAM4/NRZ serial links: PRBS patterns, lossy channels, "
+            "CTLE, FFE/DFE, eye diagrams and timing bathtubs."
+        ),
+        epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    run = subparsers.add_parser(
+        "run",
+        help="simulate one link and write an eye diagram and bathtub",
+        description="Simulate one link configuration and report its metrics.",
+    )
+    _add_config_options(run)
+    run.add_argument(
+        "--outdir",
+        default="serdeslab_out",
+        help="directory for PNG output (default: serdeslab_out)",
+    )
+    run.add_argument(
+        "--tag",
+        default=None,
+        help="file-name tag (default: modulation + baud, e.g. pam4_112gbd)",
+    )
+    run.add_argument(
+        "--no-plots", action="store_true", help="print metrics only"
+    )
+    run.add_argument(
+        "--dpi", type=int, default=DEFAULT_DPI, help="PNG resolution"
+    )
+    run.set_defaults(func=command_run)
+
+    demo = subparsers.add_parser(
+        "demo",
+        help="generate the PAM4/NRZ figures used in the README",
+        description=(
+            "Run the reference PAM4 and NRZ examples and write the eye and "
+            "bathtub figures into --outdir."
+        ),
+    )
+    demo.add_argument(
+        "--outdir",
+        default="docs/images",
+        help="directory for PNG output (default: docs/images)",
+    )
+    demo.add_argument(
+        "--symbols",
+        type=int,
+        default=24_000,
+        help="payload symbols per link",
+    )
+    demo.add_argument("--sps", type=int, default=32, help="samples per UI")
+    demo.add_argument("--seed", type=int, default=7, help="random seed")
+    demo.add_argument(
+        "--target-ser",
+        type=float,
+        default=DEFAULT_TARGET_SER,
+        help="SER used to quote eye width",
+    )
+    demo.add_argument(
+        "--bathtub-points",
+        type=int,
+        default=DEFAULT_BATHTUB_POINTS,
+        help="number of bathtub sampling offsets",
+    )
+    demo.add_argument(
+        "--skip-nrz",
+        action="store_true",
+        help="only generate the PAM4 figures",
+    )
+    demo.add_argument(
+        "--dpi", type=int, default=DEFAULT_DPI, help="PNG resolution"
+    )
+    demo.set_defaults(func=command_demo)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except ValueError as exc:
+        parser.error(str(exc))
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
