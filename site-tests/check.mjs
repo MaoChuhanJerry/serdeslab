@@ -269,16 +269,47 @@ try {
     for (let index = 0; index < data.length; index += 4093) {
       sum = (sum + data[index] * ((index % 89) + 1)) % 1000000007;
     }
+    const readout = document.querySelector("#field-readout");
+    const details = document.querySelector("#field-data");
     return {
       width: canvas.width,
       height: canvas.height,
       sum,
       fallback: getComputedStyle(fallback).visibility,
+      readoutHidden: readout.hidden,
+      readout: readout.textContent,
+      detailsHidden: details.hidden,
+      tableRows: document.querySelectorAll("#field-table tbody tr").length,
+      tableHeaders: document.querySelectorAll("#field-table thead th").length,
     };
   });
   check(fieldState.width > 0 && fieldState.height > 0, "field canvas has no dimensions");
   check(fieldState.fallback === "hidden", "field fallback should be hidden when the live plate is ready");
   check(fieldState.sum > 0, "field heat map did not draw");
+  check(!fieldState.readoutHidden, "field readout should be visible when the map is ready");
+  check(fieldState.readout.includes("Point at a cell"), "field readout prompt is missing");
+  check(!fieldState.detailsHidden, "field values table should be available when the map is ready");
+  check(fieldState.tableRows === 20, "field values table does not have 20 rows");
+  check(fieldState.tableHeaders === 3, "field values table does not have three columns");
+  const fieldReadoutHover = await page.evaluate(() => {
+    const canvas = document.querySelector("#field-map");
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerType: "mouse",
+        clientX: rect.left + rect.width * 0.5,
+        clientY: rect.top + rect.height * 0.5,
+      })
+    );
+    return document.querySelector("#field-readout").textContent;
+  });
+  check(
+    fieldReadoutHover.includes("Channel BW") &&
+      fieldReadoutHover.includes("SNR") &&
+      fieldReadoutHover.includes("Gaussian-fit SER"),
+    "field readout did not follow the pointer"
+  );
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(300);
@@ -373,11 +404,14 @@ try {
     error: document.querySelector(".field__plot")?.classList.contains("is-error"),
     fallback: getComputedStyle(document.querySelector(".field__plot .chart-fallback")).visibility,
     labState: document.querySelector("#bench")?.dataset.state,
+    readoutHidden: document.querySelector("#field-readout")?.hidden,
+    detailsHidden: document.querySelector("#field-data")?.hidden,
   }));
   check(fieldErrorState.state === "error", "field error state was not set");
   check(fieldErrorState.error, "field fallback shell was not marked");
   check(fieldErrorState.fallback === "visible", "field fallback image is not visible on load error");
   check(fieldErrorState.labState === "ready", "lab should still work when the sweep CSV fails");
+  check(fieldErrorState.readoutHidden && fieldErrorState.detailsHidden, "field readout/table should stay hidden on load error");
   await fieldErrorContext.close();
 
   const noJsContext = await browser.newContext({
@@ -394,6 +428,8 @@ try {
     labCanvas: getComputedStyle(document.querySelector("#lab-eye")).display,
     fieldCanvas: getComputedStyle(document.querySelector("#field-map")).display,
     fieldFallback: getComputedStyle(document.querySelector(".field__plot .chart-fallback")).visibility,
+    fieldReadoutHidden: document.querySelector("#field-readout").hidden,
+    fieldDetailsHidden: document.querySelector("#field-data").hidden,
   }));
   check(noJsState.noJs, "no-js class is missing");
   check(noJsState.fallback === "visible", "hero fallback is missing without JavaScript");
@@ -401,6 +437,7 @@ try {
   check(noJsState.labCanvas === "none", "lab canvases are visible without JavaScript");
   check(noJsState.fieldCanvas === "none", "field canvas is visible without JavaScript");
   check(noJsState.fieldFallback === "visible", "field fallback is missing without JavaScript");
+  check(noJsState.fieldReadoutHidden && noJsState.fieldDetailsHidden, "field readout/table should stay hidden without JavaScript");
   await noJsContext.close();
 
   console.log(`PASS ${checks} site checks`);

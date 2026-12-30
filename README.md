@@ -8,7 +8,7 @@ The interactive lab runs at [maochuhanjerry.github.io/serdeslab](https://maochuh
 
 ## The lab
 
-`docs/` holds a static page. It loads `docs/data/lab.json`, which contains 1,000 folded eye traces, a 201-point bathtub and the stage metrics for the 112 GBd PAM4 demo link. You can switch among the raw channel, CTLE and CTLE + 7-tap FFE, drag the sampling offset from -0.5 to +0.5 UI, and read the Gaussian-fit SER at the new sample point. The eye, bathtub and readouts update together. The field panel loads `docs/data/sweep_pam4.csv` and draws the heat map at the current width. No link simulation runs in the browser.
+`docs/` holds a static page. It loads `docs/data/lab.json`, which contains 1,000 folded eye traces, a 201-point bathtub and the stage metrics for the 112 GBd PAM4 demo link. You can switch among the raw channel, CTLE and CTLE + 7-tap FFE, drag the sampling offset from -0.5 to +0.5 UI, and read the Gaussian-fit SER at the new sample point. The eye, bathtub and readouts update together. The field panel loads `docs/data/sweep_pam4.csv` and draws the heat map at the current width. Pointing at or tapping a cell reads its bandwidth, SNR and Gaussian-fit SER; a disclosure below the chart lists all 20 values. No link simulation runs in the browser.
 
 The page is plain HTML, CSS and JavaScript with no build step and no backend. GalaxyJS draws the starfield; Bricolage Grotesque, Familjen Grotesk and Azeret Mono are self-hosted. The page makes no third-party requests and has no analytics. If JavaScript is off, the same runs appear as static figures. The starfield and the trace reveal both follow `prefers-reduced-motion`.
 
@@ -250,7 +250,7 @@ python -m unittest discover -s tests -v
 
 It covers PRBS generation and symbol mapping, channel and CTLE responses, timing recovery, least-squares FFE and DFE fits, metrics, sweeps, lab datasets, plotting, CLI behavior, and the site's local asset references and data files.
 
-The browser check runs 70 assertions against the built page:
+The browser check runs 78 assertions against the built page:
 
 ```bash
 cd site-tests
@@ -258,7 +258,7 @@ npm install
 npm run check
 ```
 
-It loads the page in Chrome or Chromium through Playwright, switches stages and offsets, checks that the eye redraws, verifies the live field map and copy button, checks accessible names and labels, confirms that no third-party requests are made, measures horizontal overflow and control targets at 1024, 768 and 390 pixels, and tests reduced motion, a failed lab-data request, a failed sweep request and the no-JavaScript fallback. `CHROME_PATH` can point to a browser if it is not in a standard location. Node.js and npm are needed for this check only.
+It loads the page in Chrome or Chromium through Playwright, switches stages and offsets, checks that the eye redraws, verifies the live field map including its pointer readout and 20-row values table, checks the copy button, accessible names and labels, confirms that no third-party requests are made, measures horizontal overflow and control targets at 1024, 768 and 390 pixels, and tests reduced motion, a failed lab-data request, a failed sweep request and the no-JavaScript fallback. `CHROME_PATH` can point to a browser if it is not in a standard location. Node.js and npm are needed for this check only.
 
 ## Design notes and credits
 

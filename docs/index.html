@@ -229,7 +229,12 @@
               <canvas id="field-map" class="chart-canvas" role="img" aria-label="Heat map of Gaussian-fit symbol error rate across channel bandwidth from 0.20 to 0.40 times baud and signal-to-noise ratio from 20 to 32 dB, on a log color scale."></canvas>
               <img class="chart-fallback" src="images/sweep_pam4_plate.webp" alt="Heat map of Gaussian-fit symbol error rate across channel bandwidth from 0.20 to 0.40 times baud and signal-to-noise ratio from 20 to 32 dB." loading="lazy" decoding="async">
             </div>
+            <p class="field__readout" id="field-readout" hidden></p>
             <figcaption>Gaussian-fit SER at the center of the eye on a log color scale. Dark means fewer errors; amber means more. Every value is in the CSV.</figcaption>
+            <details class="field__data" id="field-data" hidden>
+              <summary>Show all 20 values</summary>
+              <div class="field__table-wrap" id="field-table"></div>
+            </details>
           </figure>
         </div>
       </div>

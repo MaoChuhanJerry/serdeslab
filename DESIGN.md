@@ -63,7 +63,7 @@ All three families are self-hosted under the SIL Open Font License, with the lic
 | Hero | Show the claim and the instrument | Wordmark, one lede, two actions, a signal/rate/pattern meta row, raw + equalized eye over the star field |
 | Lab | Let the visitor change one thing | Stage radios, sampling-offset slider, live Gaussian SER, measured SER / eye height / eye width, eye plot, bathtub |
 | Model | Explain the signal path and its limits | Six-step chain, then a two-column "what it leaves out" block |
-| Field | Show where the design fails | Live 5 × 4 bandwidth/SNR heat map drawn from the CSV, static fallback plate, CSV link, assumptions |
+| Field | Show where the design fails | Live 5 × 4 bandwidth/SNR heat map drawn from the CSV, pointer/tap readout, 20-value disclosure table, static fallback plate, CSV link, assumptions |
 | Run | Point back to the code | Install commands with a copy button, repository and README links |
 | Footer | Credit the assets | Author links, GalaxyJS, typefaces, license details, no tracking |
 
@@ -106,7 +106,7 @@ The lab itself does not animate. Dragging the slider redraws the cursor and bath
 - Text contrast is 5.9:1 or better against the field. Controls and focus rings use the palette's brighter colors. The selected stage is marked by the radio state, the label color and the dot, not color alone.
 - Motion follows `prefers-reduced-motion`. The no-JS path remains readable and shows the static plots.
 - Supporting text uses a 12px floor and canvas ticks use 11px. Stage rows, the slider, the center button, the terminal copy button and the main links have 44px touch areas; the inline nav and hero links use an expanded hit area that leaves the typography unchanged. The live field map omits cell numbers when they would be too small to read and keeps the axes, colorbar labels and CSV link.
-- The field canvas has a descriptive label and its values are available in the linked CSV.
+- The field canvas has a descriptive label; its values are available in the disclosure table and the linked CSV. The cell readout is visual, and the table covers keyboard and screen-reader access.
 
 ## Copy
 
@@ -116,7 +116,7 @@ Reader-facing page and README text was edited against the Humanizer patterns: pl
 
 - `serdeslab demo` produces the five README PNGs. The committed PNGs match a fresh run byte for byte.
 - `python scripts/build_site_assets.py` builds `docs/data/lab.json`, `docs/data/sweep_pam4.csv`, `docs/images/sweep_pam4.png`, `docs/images/sweep_pam4_plate.png` and the four site WebPs. It uses the package's own `build_lab_dataset`, `sweep_link`, and `plot_sweep`.
-- The live field map draws from `docs/data/sweep_pam4.csv` on a canvas. It shows raw SER values in the cells and on the colorbar, with a log color mapping. Cell annotations are omitted when the cells are too narrow; the axes, colorbar and CSV link remain. The static WebP plate is the fallback for a failed request or disabled JavaScript.
+- The live field map draws from `docs/data/sweep_pam4.csv` on a canvas. It shows raw SER values in the cells and on the colorbar, with a log color mapping. Cell annotations are omitted when the cells are too narrow; the axes, colorbar and CSV link remain. A pointer or tap highlights the cell and updates a one-line readout, and a disclosure table lists all 20 values for keyboard and screen-reader access. The static WebP plate is the fallback for a failed request or disabled JavaScript.
 - The lab dataset is the demo PAM4 link: 112 GBd, PRBS15, 24,000 symbols, 32 samples/UI, channel bandwidth 0.35× baud, 30 dB SNR, CTLE 6 dB and a 7-tap FFE, seed 7. Each stage has 1,000 folded traces with 65 UI points, and the bathtub has 201 offsets from −0.5 to +0.5 UI. The target SER is `1e-12`.
 - The sweep uses channel bandwidth 0.20–0.40× baud and SNR 20–32 dB, 6,000 symbols, 16 samples/UI, 61 bathtub offsets and target `1e-12`; CTLE 6 dB and 7-tap FFE stay fixed. The site plate uses the untitled branch of `plot_sweep`.
 
@@ -144,7 +144,7 @@ Reader-facing page and README text was edited against the Humanizer patterns: pl
 The design work followed the [Impeccable](https://github.com/pbakaus/impeccable) new-work and craft-floor guidance. The Impeccable context/seed step could not run because its engine was not installed in this environment, so the direction contract was written directly and the build was verified with a browser. The README was edited with the [Humanizer](https://github.com/blader/humanizer) patterns.
 
 - Python: 67 tests pass on Python 3.10. The suite covers the model, sweeps, lab data, CLI, site assets and the data in `docs/`.
-- Browser: 70 checks pass in Chrome via Playwright against a local server. The checks cover data loading, stage and offset changes, canvas redraws, the live field map, the copy button, accessible names and labels, the absence of third-party requests, layout and control targets at 1024 / 768 / 390, reduced motion, a failed lab request, a failed sweep request and the no-JS path.
+- Browser: 78 checks pass in Chrome via Playwright against a local server. The checks cover data loading, stage and offset changes, canvas redraws, the live field map and its readout/table, the copy button, accessible names and labels, the absence of third-party requests, layout and control targets at 1024 / 768 / 390, reduced motion, a failed lab request, a failed sweep request and the no-JS path.
 - Screenshots were reviewed at 1440×900, 1024×900, 768×900 and 390×844. The page has no horizontal overflow at those widths, and chart heights stay bounded at the narrow breakpoints.
 - The README numbers match the demo run and the committed site data.
 - Known gap: no continuous integration workflow is committed yet. The commands in the README are the checks run locally.

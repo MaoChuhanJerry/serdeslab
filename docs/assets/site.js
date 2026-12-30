@@ -526,7 +526,7 @@
     };
   }
 
-  function drawFieldScene(ctx, width, height, data) {
+  function drawFieldScene(ctx, width, height, data, options = {}) {
     const geom = fieldGeometry(width, height);
     const { plotLeft, plotTop, plotW, plotH } = geom;
     const nx = data.xs.length;
@@ -579,6 +579,19 @@
     ctx.stroke();
     ctx.strokeStyle = "rgba(236,231,218,0.2)";
     ctx.strokeRect(plotLeft + 0.5, plotTop + 0.5, plotW - 1, plotH - 1);
+
+    if (options.hover) {
+      const x = plotLeft + options.hover.column * cellW;
+      const y = plotTop + options.hover.row * cellH;
+      ctx.save();
+      ctx.strokeStyle = "rgba(3,12,27,0.8)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
+      ctx.strokeStyle = theme.paper;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
+      ctx.restore();
+    }
 
     ctx.fillStyle = theme.faint;
     ctx.font = `11px ${MONO_FONT}`;
@@ -643,21 +656,142 @@
   }
 
   class FieldMap {
-    constructor(canvas, shell, data) {
+    constructor(canvas, shell, data, readout, tableHost) {
       this.canvas = canvas;
       this.shell = shell;
       this.data = data;
+      this.readout = readout;
+      this.tableHost = tableHost;
       this.ready = false;
+      this.hover = null;
+      this.geometry = null;
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
       this.resizeObserver.observe(this.shell);
+      this.buildTable();
+      if (this.readout) {
+        this.readout.hidden = false;
+        this.updateReadout();
+      }
+      this.canvas.addEventListener("pointermove", (event) => {
+        this.setHover(this.cellAt(event));
+      });
+      this.canvas.addEventListener("pointerdown", (event) => {
+        this.setHover(this.cellAt(event));
+      });
+      this.canvas.addEventListener("pointerleave", (event) => {
+        if (event.pointerType === "mouse") this.setHover(null);
+      });
       this.draw();
+    }
+
+    buildTable() {
+      if (!this.tableHost) return;
+      const table = document.createElement("table");
+      table.className = "field__table";
+      const caption = document.createElement("caption");
+      caption.textContent =
+        "Gaussian-fit SER at the center of the eye. The CSV has measured SER, eye height and eye width as well.";
+      table.append(caption);
+
+      const head = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      for (const label of [
+        "Channel BW / baud",
+        "SNR / dB",
+        "Gaussian-fit SER",
+      ]) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = label;
+        headRow.append(cell);
+      }
+      head.append(headRow);
+      table.append(head);
+
+      const body = document.createElement("tbody");
+      for (let row = 0; row < this.data.ys.length; row += 1) {
+        const yIndex = this.data.ys.length - 1 - row;
+        for (let column = 0; column < this.data.xs.length; column += 1) {
+          const tableRow = document.createElement("tr");
+          const values = [
+            String(this.data.xs[column]),
+            String(this.data.ys[yIndex]),
+            formatSer(this.data.values[yIndex][column]),
+          ];
+          for (const value of values) {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            tableRow.append(cell);
+          }
+          body.append(tableRow);
+        }
+      }
+      table.append(body);
+      this.tableHost.replaceChildren(table);
+      const details = this.tableHost.closest("details");
+      if (details) {
+        const summary = details.querySelector("summary");
+        if (summary) {
+          summary.textContent = `Show all ${this.data.xs.length * this.data.ys.length} values`;
+        }
+        details.hidden = false;
+      }
+    }
+
+    cellAt(event) {
+      if (!this.geometry) return null;
+      const rect = this.canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const { plotLeft, plotTop, plotW, plotH } = this.geometry;
+      if (x < plotLeft || x > plotLeft + plotW || y < plotTop || y > plotTop + plotH) {
+        return null;
+      }
+      const nx = this.data.xs.length;
+      const ny = this.data.ys.length;
+      const column = Math.min(nx - 1, Math.floor(((x - plotLeft) / plotW) * nx));
+      const row = Math.min(ny - 1, Math.floor(((y - plotTop) / plotH) * ny));
+      return { row, column };
+    }
+
+    setHover(cell) {
+      const current = this.hover;
+      const same =
+        (!current && !cell) ||
+        (current &&
+          cell &&
+          current.row === cell.row &&
+          current.column === cell.column);
+      if (same) return;
+      this.hover = cell;
+      this.draw();
+      this.updateReadout();
+    }
+
+    updateReadout() {
+      if (!this.readout) return;
+      if (!this.hover) {
+        this.readout.textContent =
+          "Point at a cell, or tap one, to read its channel bandwidth, SNR and Gaussian-fit SER.";
+        this.readout.classList.add("is-empty");
+        return;
+      }
+      const yIndex = this.data.ys.length - 1 - this.hover.row;
+      const x = this.data.xs[this.hover.column];
+      const y = this.data.ys[yIndex];
+      const value = this.data.values[yIndex][this.hover.column];
+      this.readout.textContent = `Channel BW ${x}× baud · SNR ${y} dB · Gaussian-fit SER ${formatSer(value)}`;
+      this.readout.classList.remove("is-empty");
     }
 
     draw() {
       const fit = fitCanvas(this.canvas);
       this.fit = fit;
+      this.geometry = fieldGeometry(fit.width, fit.height);
       this.ready = true;
-      drawFieldScene(fit.ctx, fit.width, fit.height, this.data);
+      drawFieldScene(fit.ctx, fit.width, fit.height, this.data, {
+        hover: this.hover,
+      });
     }
 
     handleResize() {
@@ -1167,6 +1301,8 @@
   async function initFieldMap() {
     const canvas = $("#field-map");
     const shell = canvas ? canvas.closest(".field__plot") : null;
+    const readout = $("#field-readout");
+    const tableHost = $("#field-table");
     if (!canvas || !shell) return;
     try {
       const response = await fetch("data/sweep_pam4.csv");
@@ -1177,12 +1313,18 @@
       if (document.fonts && document.fonts.ready) {
         await document.fonts.ready;
       }
-      new FieldMap(canvas, shell, data);
+      new FieldMap(canvas, shell, data, readout, tableHost);
       shell.dataset.state = "ready";
     } catch (error) {
       console.error("SerDesLab: failed to load the sweep data.", error);
       shell.classList.add("is-error");
       shell.dataset.state = "error";
+      if (readout) {
+        readout.hidden = true;
+        readout.textContent = "";
+      }
+      const details = $("#field-data");
+      if (details) details.hidden = true;
     }
   }
 

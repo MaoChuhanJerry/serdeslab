@@ -34,7 +34,7 @@ The website is a window onto one small, readable model. Every number and trace i
 
 ## Capabilities and Constraints
 
-- Current capabilities: PRBS patterns, NRZ and PAM4 symbols, Butterworth channel, AWGN, CTLE, least-squares FFE, optional DFE, eye diagrams, timing bathtubs, measured and Gaussian-fitted SER, two-dimensional parameter sweeps, and a three-stage browser lab with a live sweep map.
+- Current capabilities: PRBS patterns, NRZ and PAM4 symbols, Butterworth channel, AWGN, CTLE, least-squares FFE, optional DFE, eye diagrams, timing bathtubs, measured and Gaussian-fitted SER, two-dimensional parameter sweeps, and a three-stage browser lab with a live sweep map, cell readout and values table.
 - The browser lab is PAM4 only. NRZ is available through the CLI and Python API.
 - The website uses precomputed results from the Python package. In-browser link simulation is out of scope for this pass.
 - No backend, analytics, accounts, or runtime data collection. The reader's only inputs are the stage radios, the sampling-offset slider, the reset button and the copy button.
