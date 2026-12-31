@@ -1,5 +1,7 @@
 # SerDesLab
 
+[![CI](https://github.com/MaoChuhanJerry/serdeslab/actions/workflows/ci.yml/badge.svg)](https://github.com/MaoChuhanJerry/serdeslab/actions/workflows/ci.yml)
+
 SerDesLab is a Python bench for high-speed serial links. It sends a PRBS pattern through a lossy channel, recovers the sampling phase, applies a CTLE, fits a least-squares FFE and an optional DFE, and reports what is left of the eye: eye diagrams, timing bathtubs, measured SER, a per-level Gaussian-fit SER, eye height and eye width.
 
 It also runs the question backward: `serdeslab design` searches CTLE peaking and FFE length for configurations that meet a target SER, and reports the Pareto frontier over the two.
@@ -316,7 +318,7 @@ python -m unittest discover -s tests -v
 
 It covers PRBS generation and symbol mapping, channel and CTLE responses, timing recovery, least-squares FFE and DFE fits, metrics, sweeps, the design search and its Pareto frontier, duplicate-axis and empty-frontier cases, lab and design datasets, plotting, CLI behavior, and the site's local asset references and data files.
 
-The browser check runs 134 assertions against the built page:
+The browser check runs 134 assertions against the built page. Both suites run in GitHub Actions on every push to `main` and every pull request: Python 3.10, 3.12 and 3.13 in the Python job, and the browser job on Ubuntu's Chrome.
 
 ```bash
 cd site-tests
@@ -352,6 +354,8 @@ scripts/
 site-tests/
   check.mjs      browser checks for the static lab
   capture-design.mjs   screenshots the desktop and mobile design pass maps for the static fallbacks
+.github/
+  workflows/ci.yml     Python matrix and browser checks
 tests/           unittest suite
 docs/            static lab for GitHub Pages
   index.html

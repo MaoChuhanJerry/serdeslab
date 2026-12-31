@@ -41,7 +41,7 @@ The website is a window onto one small, readable model. Every number and trace i
 - The 1e-12 pass at this length is a Gaussian-fit decision; measured 0 means no errors were seen in 12,000 held-out symbols. Across seeds 7–10 the frontier was stable at all five targets and the 1e-3 pass count ranged from 47 to 49. The no-CTLE 1e-12 point is scoped to this 30 dB channel and model; at 24 dB SNR it misses 1e-12.
 - No backend, analytics, accounts, or runtime data collection. The reader's inputs are the stage radios, the sampling-offset slider, the reset button, the design target radios, cell hover/tap, the disclosure tables and the copy button.
 - Assets are open-source and self-hosted. The page makes no third-party requests at runtime.
-- No GitHub Actions workflow is committed. Python and browser checks run locally; the commands are in the README.
+- GitHub Actions CI runs the Python suite on 3.10, 3.12 and 3.13 and the browser checks on Ubuntu; GitHub Pages deploys the static page from `main` / `docs`.
 - Undecided: whether the package will be published to PyPI.
 
 ## Brand Commitments

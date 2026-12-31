@@ -162,7 +162,7 @@ The first pass followed the [Impeccable](https://github.com/pbakaus/impeccable) 
 - Screenshots were reviewed at 1440×900, 1024×900, 768×900 and 390×844, with the design panel checked at 1440 and 390, at the `1e-4` target as well as the `1e-12` default, and with the candidate disclosure open at 1440. The page has no horizontal overflow at those widths, and chart heights stay bounded at the narrow breakpoints.
 - The README numbers match the demo run and the committed site data.
 - After the Pages build completed, the deployed page at [maochuhanjerry.github.io/serdeslab](https://maochuhanjerry.github.io/serdeslab/) was opened in Chrome. The design map reached ready, the default answer named the single 5-tap frontier point, switching to `1e-4` returned 39 of 56 passing and two frontier points, the candidate table had 56 rows, and there were no console errors, failed requests or third-party origins.
-- Known gap: no continuous integration workflow is committed yet. The GitHub Pages build from `main` / `docs` now completes, so the page is live; the Python and browser checks still run locally. The commands in the README are the checks run locally.
+- CI: `.github/workflows/ci.yml` runs the Python suite on Python 3.10, 3.12 and 3.13, and the browser checks on Ubuntu with its preinstalled Chrome. The GitHub Pages build from `main` / `docs` completes, so the page is live. Local runs use the commands in the README.
 
 ## Verdict
 
