@@ -39,8 +39,13 @@ class SiteTests(unittest.TestCase):
     def test_readme_images_and_local_links_exist(self) -> None:
         readme = (self.docs.parent / "README.md").read_text(encoding="utf-8")
         images = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", readme)
-        self.assertGreater(len(images), 4)
-        for reference in images:
+        local_images = [
+            reference
+            for reference in images
+            if not reference.startswith(("http://", "https://"))
+        ]
+        self.assertGreater(len(local_images), 4)
+        for reference in local_images:
             self.assertTrue(
                 (self.docs.parent / reference).is_file(),
                 f"missing README image: {reference}",
