@@ -7,11 +7,17 @@ from .design import (
     DesignResult,
     design_link,
 )
-from .link import LinkConfig, LinkResult, effective_ffe_delay, simulate
+from .link import (
+    LinkConfig,
+    LinkResult,
+    effective_ffe_delay,
+    effective_tx_ffe_delay,
+    simulate,
+)
 from .metrics import LinkMetrics, evaluate_link, qfunc
 from .sweep import SweepResult, sweep_link
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "DEFAULT_CTLE_VALUES",
@@ -25,6 +31,7 @@ __all__ = [
     "design_link",
     "evaluate_link",
     "effective_ffe_delay",
+    "effective_tx_ffe_delay",
     "qfunc",
     "simulate",
     "sweep_link",

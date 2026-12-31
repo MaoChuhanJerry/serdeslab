@@ -130,6 +130,14 @@ def _add_config_options(
         action="store_true",
         help="disable receiver noise (overrides --snr)",
     )
+    parser.add_argument(
+        "--tx-ffe",
+        default="",
+        help=(
+            "comma-separated transmitter FFE taps, pre to post "
+            "(empty disables; the main tap is the center entry)"
+        ),
+    )
     if "ctle" not in exclude:
         parser.add_argument(
             "--ctle",
@@ -227,6 +235,11 @@ def _config_from_args(args: argparse.Namespace) -> LinkConfig:
         channel_bw=args.bw,
         channel_order=args.channel_order,
         snr_db=None if args.no_noise else args.snr,
+        tx_ffe_taps=(
+            tuple(_parse_float_list(args.tx_ffe, "--tx-ffe"))
+            if args.tx_ffe.strip()
+            else ()
+        ),
         ctle_db=args.ctle,
         ctle_zero=args.ctle_zero,
         ffe_taps=args.ffe_taps,
@@ -617,6 +630,9 @@ def _sweep_description(config: LinkConfig, swept_fields: set[str]) -> str:
     if "snr_db" not in swept_fields:
         parts.append("noise-free" if config.snr_db is None else f"SNR {config.snr_db:g} dB")
     eq_parts: list[str] = []
+    if config.tx_ffe_taps:
+        tx_label = ",".join(f"{tap:g}" for tap in config.tx_ffe_taps)
+        eq_parts.append(f"Tx FFE [{tx_label}]")
     if "ctle_db" not in swept_fields and config.ctle_db > 0:
         eq_parts.append(f"CTLE {config.ctle_db:g} dB")
     if config.ffe_taps > 0:
@@ -925,7 +941,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_config_options(
         design,
-        exclude={"ctle", "ffe", "ffe-delay", "dfe", "target-ser"},
+        exclude={"tx-ffe", "ctle", "ffe", "ffe-delay", "dfe", "target-ser"},
     )
     design.add_argument(
         "--target-ser",
@@ -937,6 +953,7 @@ def _build_parser() -> argparse.ArgumentParser:
         n_symbols=24000,
         sps=32,
         bathtub_points=61,
+        tx_ffe="",
         ctle=0.0,
         ffe_taps=0,
         ffe_delay=None,

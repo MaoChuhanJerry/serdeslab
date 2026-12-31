@@ -39,6 +39,7 @@ class LinkConfig:
 
     snr_db: float | None = 30.0
 
+    tx_ffe_taps: tuple[float, ...] = ()
     ctle_db: float = 6.0
     ctle_zero: float = 0.25
 
@@ -61,6 +62,7 @@ class LinkResult:
 
     config: LinkConfig
     symbols: np.ndarray
+    tx_symbols: np.ndarray
     waveform: np.ndarray
     waveform_eq: np.ndarray
     samples: np.ndarray
@@ -87,6 +89,23 @@ def effective_ffe_delay(config: LinkConfig) -> int:
     return config.ffe_taps // 2
 
 
+def _normalized_tx_ffe_taps(config: LinkConfig) -> tuple[float, ...]:
+    raw = config.tx_ffe_taps
+    if raw is None:
+        return ()
+    try:
+        return tuple(float(value) for value in raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("tx_ffe_taps must be a sequence of finite numbers") from exc
+
+
+def effective_tx_ffe_delay(config: LinkConfig) -> int:
+    """Delay (in symbols) of the transmit FFE main tap."""
+
+    taps = _normalized_tx_ffe_taps(config)
+    return len(taps) // 2 if taps else 0
+
+
 def _validate_config(config: LinkConfig) -> None:
     if config.modulation not in BITS_PER_SYMBOL:
         raise ValueError(
@@ -106,6 +125,18 @@ def _validate_config(config: LinkConfig) -> None:
         raise ValueError("channel_bw must be positive")
     if int(config.channel_order) != config.channel_order or config.channel_order < 1:
         raise ValueError("channel_order must be a positive integer")
+    tx_taps = _normalized_tx_ffe_taps(config)
+    if tx_taps:
+        if len(tx_taps) > 9:
+            raise ValueError("tx_ffe_taps is capped at 9 taps")
+        if not np.all(np.isfinite(tx_taps)):
+            raise ValueError("tx_ffe_taps must be finite")
+        if not any(abs(tap) > 0 for tap in tx_taps):
+            raise ValueError("tx_ffe_taps must contain a non-zero tap")
+        if tx_taps[len(tx_taps) // 2] <= 0:
+            raise ValueError("tx_ffe main tap must be positive")
+        if config.margin < len(tx_taps) + 8:
+            raise ValueError("margin must be at least len(tx_ffe_taps) + 8 symbols")
     if config.ctle_db < 0:
         raise ValueError("ctle_db must be non-negative")
     if config.ctle_zero <= 0:
@@ -153,8 +184,10 @@ def _validate_config(config: LinkConfig) -> None:
 
 def _timing_delay_range(config: LinkConfig) -> range:
     # The filter group delay scales roughly as 1 / bandwidth.  Search a
-    # generous window but stay inside the zero-margin padding.
+    # generous window, add the transmit FFE delay, and stay inside the
+    # zero-margin padding.
     max_delay = max(12, int(np.ceil(3.0 / config.channel_bw)))
+    max_delay += effective_tx_ffe_delay(config)
     max_delay = min(max_delay, config.margin - 2)
     return range(-4, max_delay + 1)
 
@@ -176,8 +209,19 @@ def simulate(config: LinkConfig) -> LinkResult:
         total_symbols, modulation=modulation, prbs_order=config.prbs_order
     )
 
+    # Transmitter: an optional symbol-spaced FFE, with the main tap at
+    # ``len(taps) // 2``.  The causal FIR leaves its group delay in the
+    # waveform; timing recovery searches for it.
+    tx_taps = _normalized_tx_ffe_taps(config)
+    if tx_taps:
+        tx_symbols = np.convolve(
+            symbols, np.asarray(tx_taps, dtype=float), mode="full"
+        )[:total_symbols]
+    else:
+        tx_symbols = symbols
+
     # Transmitter: rectangular pulses at ``sps`` samples per symbol.
-    waveform = np.repeat(symbols, sps).astype(float)
+    waveform = np.repeat(tx_symbols, sps).astype(float)
 
     # Channel: second-order (by default) Butterworth low-pass.
     waveform = apply_filter(
@@ -189,7 +233,7 @@ def simulate(config: LinkConfig) -> LinkResult:
     # Receiver noise: AWGN added after the channel, before the CTLE.
     noise_sigma: float | None = None
     if config.snr_db is not None:
-        signal_power = float(np.mean(symbols**2))
+        signal_power = float(np.mean(tx_symbols**2))
         noise_sigma = float(np.sqrt(signal_power) / 10.0 ** (config.snr_db / 20.0))
         noise_rng = np.random.default_rng(config.seed)
         waveform = waveform + noise_sigma * noise_rng.standard_normal(waveform.size)
@@ -268,6 +312,7 @@ def simulate(config: LinkConfig) -> LinkResult:
     return LinkResult(
         config=config,
         symbols=symbols,
+        tx_symbols=tx_symbols,
         waveform=waveform,
         waveform_eq=waveform_eq,
         samples=samples,

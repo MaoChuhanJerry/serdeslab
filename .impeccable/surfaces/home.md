@@ -22,6 +22,7 @@ The lab plots are generated from the demo PAM4 link: 112 GBd, PRBS15, 24,000 sym
 - GalaxyJS supplies the cosmic motion; it is vendored with its MIT license.
 - Motion respects `prefers-reduced-motion`; all controls work from the keyboard.
 - No claims beyond the repository. The demo data is synthetic, and the design search is a scouting grid rather than an optimizer. Its no-CTLE 1e-12 point is scoped to this 24,000-symbol, 30 dB channel and CTLE model; the 24 dB counter-case is stated.
+- The browser lab keeps the transmitter unshaped; the Python CLI and API add a symbol-spaced transmitter FFE. The design search still covers CTLE peaking and FFE length only.
 - The page works without JavaScript by showing the static figures (including the desktop or mobile 1e-12 design pass map and its key), hiding the controls and exposing the CSVs.
 
 ## Direction contract

@@ -210,6 +210,7 @@
           <h3>What it leaves out</h3>
           <div class="limits__copy">
             <p>This is a teaching model, not a transceiver sign-off. The channel has no reflections, crosstalk, AC coupling or baseline wander. Timing recovery uses the training data instead of a CDR loop, and jitter sits on the sampling clock. The eye and bathtub are plotted after the FFE and before the DFE.</p>
+            <p>The browser lab keeps the transmitter unshaped. The Python CLI and API add an optional symbol-spaced transmitter FFE; the design search still covers CTLE and FFE length only.</p>
             <p>The bathtub fits a mean and standard deviation to each transmitted level and takes Gaussian tails. That fit can be pessimistic for a strongly ISI-limited eye. The measured SER value is the sanity check. Everything here is in symbol error rate.</p>
           </div>
         </div>

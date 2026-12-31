@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from serdeslab import LinkConfig, evaluate_link, simulate
-from serdeslab.link import effective_ffe_delay
+from serdeslab.link import effective_ffe_delay, effective_tx_ffe_delay
 
 
 class LinkTests(unittest.TestCase):
@@ -24,6 +24,8 @@ class LinkTests(unittest.TestCase):
         result = simulate(config)
         total = config.n_symbols + 2 * config.margin
         self.assertEqual(result.symbols.shape, (total,))
+        self.assertEqual(result.tx_symbols.shape, (total,))
+        np.testing.assert_array_equal(result.tx_symbols, result.symbols)
         self.assertEqual(result.waveform.shape, (total * config.sps,))
         self.assertEqual(result.waveform_eq.shape, result.waveform.shape)
         self.assertEqual(result.samples.shape, (total,))
@@ -96,6 +98,48 @@ class LinkTests(unittest.TestCase):
             effective_ffe_delay(LinkConfig(ffe_taps=7, ffe_delay=4)), 4
         )
 
+    def test_tx_ffe_applies_causal_fir(self) -> None:
+        taps = (0.25, 0.5, 0.25)
+        config = self.base_config(tx_ffe_taps=taps, ffe_taps=3)
+        result = simulate(config)
+        expected = np.convolve(
+            result.symbols, np.asarray(taps, dtype=float), mode="full"
+        )[: result.symbols.size]
+        np.testing.assert_allclose(result.tx_symbols, expected)
+        self.assertEqual(result.tx_symbols.shape, result.symbols.shape)
+        self.assertTrue(0 <= result.timing.phase < config.sps)
+
+    def test_tx_ffe_improves_raw_eye(self) -> None:
+        common = dict(
+            n_symbols=4096,
+            channel_bw=0.35,
+            snr_db=30.0,
+            ctle_db=0.0,
+            ffe_taps=0,
+            dfe_taps=0,
+            seed=7,
+        )
+        plain = simulate(LinkConfig(**common))
+        shaped = simulate(LinkConfig(**common, tx_ffe_taps=(-0.1, 1.0, -0.1)))
+        plain_metrics = evaluate_link(plain, n_offsets=41)
+        shaped_metrics = evaluate_link(shaped, n_offsets=41)
+        self.assertLess(
+            shaped_metrics.gaussian_ser_center,
+            plain_metrics.gaussian_ser_center,
+        )
+        self.assertLess(shaped_metrics.measured_ser, plain_metrics.measured_ser)
+        self.assertGreater(shaped_metrics.eye_height, plain_metrics.eye_height)
+
+    def test_effective_tx_ffe_delay(self) -> None:
+        self.assertEqual(effective_tx_ffe_delay(LinkConfig()), 0)
+        self.assertEqual(
+            effective_tx_ffe_delay(LinkConfig(tx_ffe_taps=(-0.1, 1.0, -0.1))), 1
+        )
+        self.assertEqual(
+            effective_tx_ffe_delay(LinkConfig(tx_ffe_taps=(0.0, 0.0, 1.0, 0.0, 0.0))),
+            2,
+        )
+
     def test_invalid_configs(self) -> None:
         with self.assertRaises(ValueError):
             simulate(LinkConfig(modulation="pam8"))
@@ -109,6 +153,22 @@ class LinkTests(unittest.TestCase):
             simulate(LinkConfig(ffe_taps=20, margin=8))
         with self.assertRaises(ValueError):
             simulate(LinkConfig(rj_ui=-0.1))
+        with self.assertRaises(ValueError):
+            simulate(LinkConfig(tx_ffe_taps=(0.0, 0.0, 0.0)))
+        with self.assertRaises(ValueError):
+            simulate(LinkConfig(tx_ffe_taps=(-0.1, -1.0, -0.1)))
+        with self.assertRaises(ValueError):
+            simulate(LinkConfig(tx_ffe_taps=(-0.1, 1.0, -0.1), margin=10))
+        with self.assertRaises(ValueError):
+            simulate(LinkConfig(tx_ffe_taps=(0.1, float("nan"), 0.1)))
+        with self.assertRaises(ValueError):
+            simulate(
+                LinkConfig(
+                    tx_ffe_taps=(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+                )
+            )
+        with self.assertRaises(ValueError):
+            simulate(LinkConfig(tx_ffe_taps="abc"))
 
 
 class JitterTests(unittest.TestCase):

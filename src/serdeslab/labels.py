@@ -32,6 +32,9 @@ def format_rate(value: float | None) -> str:
 
 def equalization_label(config: "LinkConfig", include_dfe: bool = False) -> str:
     parts: list[str] = []
+    if config.tx_ffe_taps:
+        taps = ", ".join(f"{tap:g}" for tap in config.tx_ffe_taps)
+        parts.append(f"Tx FFE [{taps}]")
     if config.ctle_db > 0:
         parts.append(f"CTLE {config.ctle_db:g} dB")
     if config.ffe_taps > 0:

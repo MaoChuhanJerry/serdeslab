@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/MaoChuhanJerry/serdeslab/actions/workflows/ci.yml/badge.svg)](https://github.com/MaoChuhanJerry/serdeslab/actions/workflows/ci.yml)
 
-SerDesLab is a Python bench for high-speed serial links. It sends a PRBS pattern through a lossy channel, recovers the sampling phase, applies a CTLE, fits a least-squares FFE and an optional DFE, and reports what is left of the eye: eye diagrams, timing bathtubs, measured SER, a per-level Gaussian-fit SER, eye height and eye width.
+SerDesLab is a Python bench for high-speed serial links. It sends a PRBS pattern through an optional transmitter FFE and a lossy channel, recovers the sampling phase, applies a CTLE, fits a least-squares FFE and an optional DFE, and reports what is left of the eye: eye diagrams, timing bathtubs, measured SER, a per-level Gaussian-fit SER, eye height and eye width.
 
 It also runs the question backward: `serdeslab design` searches CTLE peaking and FFE length for configurations that meet a target SER, and reports the Pareto frontier over the two.
 
@@ -70,7 +70,7 @@ pip install "git+https://github.com/MaoChuhanJerry/serdeslab.git"
 ## What it does
 
 - Generates PRBS-7, 9, 11, 15, 23 and 31 patterns and maps them to NRZ or Gray-coded PAM4.
-- Applies a Butterworth low-pass channel, AWGN and a one-zero/one-pole CTLE.
+- Applies an optional symbol-spaced transmitter FFE, then a Butterworth low-pass channel, AWGN and a one-zero/one-pole CTLE.
 - Recovers timing from training symbols and can add random or sinusoidal jitter to the sampling clock.
 - Fits a symbol-spaced least-squares FFE, adds an optional DFE, and evaluates both on the held-out half.
 - Draws eye diagrams and timing bathtubs; measures SER, eye height and eye width.
@@ -118,6 +118,23 @@ The NRZ demo uses a harsher channel so the raw eye is visibly closed: PRBS15, 24
 | Eye and bathtub scope | Plotted after the FFE and before the DFE. If a DFE is enabled, the CLI reports a separate measured SER after the DFE. |
 
 All SER values in this project are symbol error rates. They are not converted to bit error rates for PAM4.
+
+## Transmitter FFE
+
+The package can put a symbol-spaced FFE at the transmitter. Pass the coefficients pre-cursor to post-cursor; the main tap is the center entry and must be positive. The causal FIR runs before the rectangular pulse shaper, and timing recovery searches through its group delay.
+
+```bash
+serdeslab run --symbols 24000 --sps 32 --ctle 0 --ffe 0 \
+  --tx-ffe=-0.1,1.0,-0.1 --no-plots
+```
+
+![PAM4 eye comparison of a raw channel and a channel with a 3-tap transmitter FFE](docs/images/tx_ffe_pam4.png)
+
+At the demo channel and 30 dB SNR, with no receiver equalization, the raw channel gives measured SER 6.63e-2, Gaussian SER 6.52e-2 and eye height -0.657. The 3-tap `[-0.1, 1, -0.1]` transmitter FFE gives measured SER 9.50e-3, Gaussian SER 1.07e-2 and eye height 0.505. That is a much better raw eye, but it still needs receiver equalization to reach `1e-12`.
+
+The transmitter FFE is another knob, not an automatic improvement. With the default 6 dB CTLE and 7-tap Rx FFE, adding the same `[-0.1, 1, -0.1]` Tx FFE moved Gaussian SER from 6.12e-14 to 8.02e-13 and eye width from 0.087 to 0.054 UI in the 24,000-symbol run. Co-designing Tx and Rx equalization is the point; the design search remains receiver-only (CTLE peaking and FFE length) and excludes the transmitter FFE.
+
+The README figure is generated with `python scripts/build_tx_ffe_demo.py`. `--tx-ffe` is available on `run` and `sweep`; `design` does not expose it.
 
 ## Sweeps
 
@@ -177,6 +194,9 @@ serdeslab run
 # A more stressed PAM4 link with a DFE
 serdeslab run --mod pam4 --bw 0.28 --snr 24 --ctle 6 --ffe 7 --dfe 2
 
+# A raw-channel comparison with a 3-tap transmitter FFE
+serdeslab run --ctle 0 --ffe 0 --tx-ffe=-0.1,1.0,-0.1 --no-plots
+
 # NRZ with random clock jitter
 serdeslab run --mod nrz --bw 0.30 --snr 24 --ctle 4 --ffe 5 --rj 0.02
 
@@ -206,6 +226,7 @@ Selected options for `run`:
 | `--ctle-zero` | CTLE zero, fraction of baud | `0.25` |
 | `--ffe` | Number of least-squares FFE taps | `7` |
 | `--ffe-delay` | FFE target-symbol delay in UI | `ffe // 2` |
+| `--tx-ffe` | Comma-separated Tx FFE taps, pre to post; center is main | empty |
 | `--dfe` | Number of DFE taps | `0` |
 | `--rj` / `--dj` | Random jitter (UI rms) / sinusoidal jitter (UI peak) | `0` |
 | `--target-ser` | Target SER for eye-width reporting | `1e-12` |
@@ -213,9 +234,9 @@ Selected options for `run`:
 
 `demo` runs the two reference links and writes the README figures. Its flags are `--outdir`, `--symbols` (`24000`), `--sps` (`32`), `--seed` (`7`), `--target-ser` (`1e-12`), `--bathtub-points` (`201`), `--skip-nrz` and `--dpi`. It does not take the modulation, channel or equalizer flags above.
 
-`sweep` takes the link options plus `--x-param`, `--y-param`, `--x-start`, `--x-stop`, `--x-points`, `--y-start`, `--y-stop`, `--y-points`, `--metric`, `--out` and `--csv`.
+`sweep` takes the link options plus `--x-param`, `--y-param`, `--x-start`, `--x-stop`, `--x-points`, `--y-start`, `--y-stop`, `--y-points`, `--metric`, `--out` and `--csv`. A `--tx-ffe` passed to `sweep` stays fixed across the grid.
 
-`design` takes the link options plus `--ctle-values`, `--ffe-taps` (comma-separated; duplicates are removed and values sorted), `--target-ser` and `--csv`. It uses `--symbols 24000`, `--sps 32` and `--bathtub-points 61` by default, matching the demo; pass smaller values for a faster scout. The search replaces CTLE peaking and FFE length, so `--ctle`, `--ffe`, `--ffe-delay` and `--dfe` are not offered; DFE is not part of the search. Run `serdeslab run --help`, `serdeslab demo --help`, `serdeslab sweep --help` or `serdeslab design --help` for the full list.
+`design` takes the link options plus `--ctle-values`, `--ffe-taps` (comma-separated; duplicates are removed and values sorted), `--target-ser` and `--csv`. It uses `--symbols 24000`, `--sps 32` and `--bathtub-points 61` by default, matching the demo; pass smaller values for a faster scout. The search replaces CTLE peaking and FFE length, so `--tx-ffe`, `--ctle`, `--ffe`, `--ffe-delay` and `--dfe` are not offered; DFE and transmitter FFE are not part of the search. Run `serdeslab run --help`, `serdeslab demo --help`, `serdeslab sweep --help` or `serdeslab design --help` for the full list.
 
 ## Python API
 
@@ -240,7 +261,7 @@ print(f"measured SER (DFE):  {metrics.measured_ser_dfe:.3e}")
 print(f"eye width @ 1e-6:    {metrics.eye_width:.3f} UI")
 ```
 
-`result` keeps the full-rate waveform, equalized waveform, nominal samples, FFE taps, timing and jitter. `serdeslab.plotting` exposes `plot_eyes`, `plot_bathtub` and `plot_sweep`. `serdeslab.labdata` builds the JSON used by the browser lab from a list of stages. The design search is exposed as `design_link`; its `DesignResult` carries the grid arrays, a `frontier` list of `DesignPoint` values, and `write_csv`.
+`result` keeps the full-rate waveform, equalized waveform, nominal samples, the filtered `tx_symbols`, FFE taps, timing and jitter. `LinkConfig.tx_ffe_taps` takes the transmitter coefficients and `effective_tx_ffe_delay(config)` gives the main-tap delay. `serdeslab.plotting` exposes `plot_eyes`, `plot_bathtub` and `plot_sweep`. `serdeslab.labdata` builds the JSON used by the browser lab from a list of stages. The design search is exposed as `design_link`; its `DesignResult` carries the grid arrays, a `frontier` list of `DesignPoint` values, and `write_csv`.
 
 For a sweep in Python:
 
@@ -274,7 +295,13 @@ search.write_csv("design.csv")
 ## How the model works
 
 1. Pattern. PRBS bits are mapped to NRZ levels `{-1, +1}` or Gray-coded PAM4 levels `{-3, -1, +1, +3}`.
-2. Transmitter. Rectangular pulses at `sps` samples per symbol.
+2. Transmitter. An optional symbol-spaced FFE filters the symbols:
+
+   ```text
+   x_tx[n] = sum_k tx_ffe[k] x[n-k],   main tap at len(tx_ffe) // 2
+   ```
+
+   Rectangular pulses follow at `sps` samples per symbol. The causal FIR delay is part of the waveform and is recovered by the timing search. AWGN power uses the mean power of `x_tx`.
 3. Channel. An `N`-th order Butterworth low-pass in the frequency domain, with transfer function
 
    ```text
@@ -300,23 +327,24 @@ search.write_csv("design.csv")
 ## What it leaves out
 
 - The channel is a static Butterworth low-pass. There are no S-parameters, reflections, crosstalk, AC coupling or baseline wander.
-- The transmitted pulse is rectangular. There is no transmitter FFE, DAC nonlinearity or analog front-end model.
+- The transmitted pulse is rectangular and the transmitter FFE is symbol-spaced; there is no DAC nonlinearity, analog front-end or continuous-time transmitter model.
+- The browser lab keeps the transmitter unshaped. The transmitter FFE is available through the CLI and Python API, not the browser lab or the design search.
 - Timing and equalizer training use the known training data. There is no CDR loop, blind adaptation or LMS convergence model.
 - Jitter is applied to the sampling clock; it is not a detailed PLL or phase-noise model.
 - The bathtub is a Gaussian Q-fit for extrapolation. For an ISI-dominated, non-Gaussian eye it is an approximation; the measured SER value is the sanity check.
 - The design search is a discrete grid over CTLE peaking and FFE length. It holds channel, SNR, baud and modulation fixed, excludes DFE and transmitter FFE, and does not model power, area or adaptation. A frontier point is a candidate to inspect, not a sign-off result.
 - Everything is in symbol error rate, not bit error rate. For NRZ the two are the same; for PAM4 no BER conversion is applied.
-- The browser lab and design explorer cover PAM4 only. NRZ is available through the CLI and Python API.
+- The browser lab and design explorer cover PAM4 only. NRZ and transmitter FFE are available through the CLI and Python API.
 
 ## Tests
 
-The Python suite has 82 tests:
+The Python suite has 86 tests:
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-It covers PRBS generation and symbol mapping, channel and CTLE responses, timing recovery, least-squares FFE and DFE fits, metrics, sweeps, the design search and its Pareto frontier, duplicate-axis and empty-frontier cases, lab and design datasets, plotting, CLI behavior, and the site's local asset references and data files.
+It covers PRBS generation and symbol mapping, transmitter FFE filtering and its effect on a raw eye, channel and CTLE responses, timing recovery, least-squares FFE and DFE fits, metrics, sweeps, the design search and its Pareto frontier, duplicate-axis and empty-frontier cases, lab and design datasets, plotting, CLI behavior, and the site's local asset references and data files.
 
 The browser check runs 134 assertions against the built page. Both suites run in GitHub Actions on every push to `main` and every pull request: Python 3.10, 3.12 and 3.13 in the Python job, and the browser job on Ubuntu's Chrome.
 
@@ -351,6 +379,7 @@ src/serdeslab/
   labels.py      text formatting for the CLI and plots
 scripts/
   build_site_assets.py  rebuilds docs/data and docs/images from the model
+  build_tx_ffe_demo.py  builds the README raw-channel vs Tx FFE eye figure
 site-tests/
   check.mjs      browser checks for the static lab
   capture-design.mjs   screenshots the desktop and mobile design pass maps for the static fallbacks

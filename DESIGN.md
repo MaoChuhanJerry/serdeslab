@@ -141,6 +141,7 @@ The design copy names the fixed channel and target, the pass rule, the standard 
 | `design_pam4.png` | Canvas screenshot of `#design-map` at target `1e-12`, 1440px viewport, device-pixel-ratio 2, captured by `site-tests/capture-design.mjs` with Chrome and Playwright. No overlays or retouching. |
 | `design_pam4.webp` | WebP conversion of the PNG above, written by `scripts/build_site_assets.py`; desktop fallback for the live design map. |
 | `design_pam4_mobile.png`, `design_pam4_mobile.webp` | The same canvas at 390px, where cell labels are omitted; `capture-design.mjs` captures the PNG and the build script converts it. The `<picture>` fallback switches to it below 700px. |
+| `tx_ffe_pam4.png` | Raw channel vs 3-tap transmitter FFE eye comparison from `scripts/build_tx_ffe_demo.py` at the demo channel, 24,000 symbols, 32 samples/UI, 30 dB SNR, no receiver equalization. |
 | `site-card.png` | A 1200×630, device-pixel-ratio 1 screenshot of the built page captured with Playwright and Chrome. No overlays or retouching. |
 | `docs/data/lab.json` | `scripts/build_site_assets.py` via `build_lab_dataset`. |
 | `docs/data/sweep_pam4.csv` | `scripts/build_site_assets.py` via `sweep_link`. |
@@ -157,12 +158,13 @@ The design copy names the fixed channel and target, the pass rule, the standard 
 
 The first pass followed the [Impeccable](https://github.com/pbakaus/impeccable) new-work and craft-floor guidance; at that time the context/seed engine was not installed, so the direction contract was written directly. This pass loaded the Impeccable context and craft-floor for the existing surface and added the design explorer inside the established direction. The README was edited with the [Humanizer](https://github.com/blader/humanizer) patterns.
 
-- Python: 82 tests pass on Python 3.10. The suite covers the model, sweeps, design search and Pareto frontier, duplicate-axis normalization and empty frontiers, lab and design data, CLI, site assets and the data in `docs/`.
+- Python: 86 tests pass on Python 3.10. The suite covers the model, transmitter FFE, sweeps, design search and Pareto frontier, duplicate-axis normalization and empty frontiers, lab and design data, CLI, site assets and the data in `docs/`.
 - Browser: 134 checks pass in Chrome via Playwright against a local server. The checks cover data loading, stage and offset changes, canvas redraws, the live field map and its readout/table, design target changes by pointer and keyboard, pass counts, the dynamic frontier answer, pass-map key, the Pareto frontier, the design hover readout, the 56-row candidate table and disclosure label, the copy button, accessible names and labels, the absence of third-party requests, layout and control targets at 1024 / 768 / 390, reduced motion, failed lab/sweep/design requests and the no-JS path.
 - Screenshots were reviewed at 1440×900, 1024×900, 768×900 and 390×844, with the design panel checked at 1440 and 390, at the `1e-4` target as well as the `1e-12` default, and with the candidate disclosure open at 1440. The page has no horizontal overflow at those widths, and chart heights stay bounded at the narrow breakpoints.
 - The README numbers match the demo run and the committed site data.
 - After the Pages build completed, the deployed page at [maochuhanjerry.github.io/serdeslab](https://maochuhanjerry.github.io/serdeslab/) was opened in Chrome. The design map reached ready, the default answer named the single 5-tap frontier point, switching to `1e-4` returned 39 of 56 passing and two frontier points, the candidate table had 56 rows, and there were no console errors, failed requests or third-party origins.
 - CI: `.github/workflows/ci.yml` runs the Python suite on Python 3.10, 3.12 and 3.13, and the browser checks on Ubuntu with its preinstalled Chrome. The GitHub Pages build from `main` / `docs` completes, so the page is live. Local runs use the commands in the README.
+- The transmitter FFE was added after the browser pass. The README raw-channel comparison is rebuilt with `python scripts/build_tx_ffe_demo.py`; the browser lab keeps the transmitter unshaped and says so in its limits.
 
 ## Verdict
 
@@ -172,4 +174,4 @@ This pass adds the inverse question to the bench. The design explorer starts fro
 
 A second review of the design pass found real problems: the capped table hid most of the 56 rows, mid-tone cells fell below 4.5:1, narrow charts carried pass/fail in color alone, the static 1e-12 sentence and CSV disagreed with a changed target, and the 6,000-symbol grid overclaimed a 1e-12 pass. The finish pass removed the table cap and added disclosure labels; moved to a contrast-safe ramp with hatched misses and a key; generated the answer, summary, frontier and table from the current target; matched the lab's 24,000-symbol / 32-sample grid; and added the seed-stability and CTLE-noise caveats. The no-CTLE 1e-12 point is now scoped to this 30 dB channel and model, with the 24 dB counter-case stated next to it.
 
-The open decisions remain: the interactive lab and design explorer are PAM4 only, the design search excludes DFE and transmitter FFE, the browser uses precomputed data rather than simulating the link, the package is not on PyPI, and there is no transmitter FFE model.
+The open decisions remain: the interactive lab and design explorer are PAM4 only, the design search excludes DFE and transmitter FFE, the browser uses precomputed data rather than simulating the link, and the package is not on PyPI. The Python model now includes an optional symbol-spaced transmitter FFE, but the browser bench does not expose it.

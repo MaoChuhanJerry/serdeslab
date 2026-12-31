@@ -34,7 +34,8 @@ The website is a window onto one small, readable model. Every number and trace i
 
 ## Capabilities and Constraints
 
-- Current capabilities: PRBS patterns, NRZ and PAM4 symbols, Butterworth channel, AWGN, CTLE, least-squares FFE, optional DFE, eye diagrams, timing bathtubs, measured and Gaussian-fitted SER, two-dimensional parameter sweeps, a CTLE/FFE design search with a Pareto frontier, and a browser bench with a live sweep map, a live design pass map, cell readouts, dynamic answers and candidate tables.
+- Current capabilities: PRBS patterns, NRZ and PAM4 symbols, optional symbol-spaced transmitter FFE, Butterworth channel, AWGN, CTLE, least-squares FFE, optional DFE, eye diagrams, timing bathtubs, measured and Gaussian-fitted SER, two-dimensional parameter sweeps, a CTLE/FFE design search with a Pareto frontier, and a browser bench with a live sweep map, a live design pass map, cell readouts, dynamic answers and candidate tables.
+- The browser bench keeps the transmitter unshaped. The transmitter FFE is exposed through `serdeslab run --tx-ffe` and the Python API; the design search does not include it.
 - The browser lab and design explorer are PAM4 only. NRZ is available through the CLI and Python API.
 - The website uses precomputed results from the Python package. In-browser link simulation is out of scope for this pass.
 - The design search is a discrete 7 × 8 grid over CTLE peaking and FFE length, at the demo channel with 24,000 symbols (12,000 held out), no DFE and five targets. It does not optimize transmitter FFE, DFE, power, area or a continuous tap set.
@@ -57,7 +58,7 @@ The website is a window onto one small, readable model. Every number and trace i
 - Working package and tests under `src/serdeslab/` and `tests/`.
 - Reference PAM4 and NRZ figures in `docs/images/`, produced by `serdeslab demo`.
 - Browser lab, field and design data and fallbacks in `docs/data/` and `docs/images/`.
-- Browser checks in `site-tests/` (134 checks) and a Python unittest suite (82 tests).
+- Browser checks in `site-tests/` (134 checks) and a Python unittest suite (86 tests).
 - Design notes in `DESIGN.md` and screenshots reviewed at desktop, laptop, tablet and phone widths.
 - No user interviews, testimonials, analytics, or customer data. Demo data is synthetic and labeled as the demo link.
 
