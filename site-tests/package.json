@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node check.mjs"
+    "check": "node check.mjs",
+    "capture:design": "node capture-design.mjs"
   },
   "dependencies": {
     "playwright-core": "^1.55.0"

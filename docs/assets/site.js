@@ -730,10 +730,11 @@
       this.tableHost.replaceChildren(table);
       const details = this.tableHost.closest("details");
       if (details) {
-        const summary = details.querySelector("summary");
-        if (summary) {
-          summary.textContent = `Show all ${this.data.xs.length * this.data.ys.length} values`;
-        }
+        bindDisclosureLabel(
+          details,
+          this.data.xs.length * this.data.ys.length,
+          "values"
+        );
         details.hidden = false;
       }
     }
@@ -796,6 +797,561 @@
 
     handleResize() {
       if (this.ready) this.draw();
+    }
+  }
+
+  const DESIGN_PASS_DARK = { r: 43, g: 143, b: 134 };
+  const DESIGN_PASS_BRIGHT = { r: 123, g: 241, b: 220 };
+  const DESIGN_FAIL_DARK = { r: 36, g: 26, b: 20 };
+  const DESIGN_FAIL_BRIGHT = { r: 85, g: 61, b: 43 };
+
+  function mixRgb(start, end, amount) {
+    const t = Math.min(1, Math.max(0, amount));
+    return {
+      r: Math.round(start.r + (end.r - start.r) * t),
+      g: Math.round(start.g + (end.g - start.g) * t),
+      b: Math.round(start.b + (end.b - start.b) * t),
+    };
+  }
+
+  function designCellColor(pass, margin) {
+    const strength = Math.min(1, Math.abs(margin) / 6);
+    return pass
+      ? mixRgb(DESIGN_PASS_DARK, DESIGN_PASS_BRIGHT, 0.15 + 0.85 * strength)
+      : mixRgb(DESIGN_FAIL_DARK, DESIGN_FAIL_BRIGHT, 0.2 + 0.8 * strength);
+  }
+
+  function designTextColor(pass) {
+    return pass ? FIELD_INK : theme.paper;
+  }
+
+  function hatchDesignCell(ctx, x, y, width, height) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, width, height);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(245, 182, 92, 0.28)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let offset = -height; offset < width + height; offset += 9) {
+      ctx.moveTo(x + offset, y + height);
+      ctx.lineTo(x + offset + height, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function designGeometry(width, height) {
+    const compact = width < 480;
+    const small = width < 620;
+    const pad = {
+      top: 12,
+      right: compact ? 10 : 14,
+      bottom: compact ? 42 : 48,
+      left: compact ? 34 : 44,
+    };
+    return {
+      width,
+      height,
+      compact,
+      small,
+      pad,
+      plotLeft: pad.left,
+      plotTop: pad.top,
+      plotW: Math.max(1, width - pad.left - pad.right),
+      plotH: Math.max(1, height - pad.top - pad.bottom),
+    };
+  }
+
+  function parseDesignData(raw) {
+    if (!raw || typeof raw !== "object") {
+      throw new Error("design data is not an object");
+    }
+    const search = raw.search;
+    if (!search || !Array.isArray(raw.candidates)) {
+      throw new Error("design data has no search grid");
+    }
+    const ctle = (search.ctle_db || []).map(Number).sort((a, b) => a - b);
+    const taps = (search.ffe_taps || []).map(Number).sort((a, b) => a - b);
+    const targets = (search.targets || []).map(Number).filter(Number.isFinite);
+    if (!ctle.length || !taps.length || !targets.length) {
+      throw new Error("design search axes are empty");
+    }
+    if (!ctle.every(Number.isFinite) || !taps.every(Number.isFinite)) {
+      throw new Error("design search axes are not numeric");
+    }
+    const lookup = new Map();
+    for (const candidate of raw.candidates) {
+      const ctleValue = Number(candidate.ctle_db);
+      const tapValue = Number(candidate.ffe_taps);
+      const measured = Number(candidate.measured_ser);
+      const gaussian = Number(candidate.gaussian_ser_center);
+      if (
+        !Number.isFinite(ctleValue) ||
+        !Number.isFinite(tapValue) ||
+        !Number.isFinite(measured) ||
+        !Number.isFinite(gaussian)
+      ) {
+        throw new Error("design candidate has a non-numeric value");
+      }
+      lookup.set(`${ctleValue}|${tapValue}`, {
+        ctle_db: ctleValue,
+        ffe_taps: tapValue,
+        measured_ser: measured,
+        gaussian_ser_center: gaussian,
+        eye_height: Number(candidate.eye_height),
+      });
+    }
+    const grid = taps.map((tap) =>
+      ctle.map((ctleValue) => {
+        const candidate = lookup.get(`${ctleValue}|${tap}`);
+        if (!candidate) throw new Error("design grid has a hole");
+        return candidate;
+      })
+    );
+    let defaultTarget = Number(search.default_target);
+    if (!Number.isFinite(defaultTarget) || !targets.includes(defaultTarget)) {
+      defaultTarget = targets[targets.length - 1];
+    }
+    const evalSymbols = Number(raw.scenario && raw.scenario.eval_symbols);
+    return {
+      ctle,
+      taps,
+      targets,
+      defaultTarget,
+      grid,
+      evalSymbols: Number.isFinite(evalSymbols) && evalSymbols > 0 ? evalSymbols : 0,
+    };
+  }
+
+  function equalizerLabel(ctle, taps) {
+    const parts = [];
+    if (ctle > 0) parts.push(`CTLE ${ctle} dB`);
+    if (taps > 0) parts.push(`${taps}-tap FFE`);
+    return parts.length ? parts.join(" + ") : "no equalization";
+  }
+
+  function designAnswer(frontier, target, passingCount) {
+    const label = formatTarget(target);
+    if (!passingCount || !frontier.length) {
+      return `No point in this grid passes at ${label}.`;
+    }
+    const names = frontier.map((point) => equalizerLabel(point.ctle, point.taps));
+    if (names.length === 1) {
+      return `At ${label} the frontier is one point: ${names[0]}.`;
+    }
+    return `At ${label} the frontier has ${names.length} points: ${names.join("; ")}.`;
+  }
+
+  function designMeasuredLabel(measured, evalSymbols) {
+    if (evalSymbols > 0 && measured === 0) {
+      return `0 errors in ${formatCount(evalSymbols)} held out`;
+    }
+    return `measured SER ${formatSer(measured)}`;
+  }
+
+  function bindDisclosureLabel(details, count, noun) {
+    if (!details) return;
+    const summary = details.querySelector("summary");
+    if (!summary) return;
+    if (details.dataset.labelBound !== "1") {
+      details.addEventListener("toggle", () => {
+        const total = details.dataset.labelCount;
+        const word = details.dataset.labelNoun;
+        if (!total) return;
+        summary.textContent = details.open
+          ? `Hide all ${total} ${word}`
+          : `Show all ${total} ${word}`;
+      });
+      details.dataset.labelBound = "1";
+    }
+    details.dataset.labelCount = String(count);
+    details.dataset.labelNoun = noun;
+    summary.textContent = details.open
+      ? `Hide all ${count} ${noun}`
+      : `Show all ${count} ${noun}`;
+  }
+
+  function computeDesignState(data, target) {
+    const nx = data.ctle.length;
+    const ny = data.taps.length;
+    const passes = Array.from({ length: ny }, () => Array(nx).fill(false));
+    const margins = Array.from({ length: ny }, () => Array(nx).fill(0));
+    const passing = [];
+    for (let row = 0; row < ny; row += 1) {
+      const ffeIndex = ny - 1 - row;
+      const taps = data.taps[ffeIndex];
+      for (let column = 0; column < nx; column += 1) {
+        const candidate = data.grid[ffeIndex][column];
+        const measured = candidate.measured_ser;
+        const gaussian = candidate.gaussian_ser_center;
+        const pass =
+          Number.isFinite(measured) &&
+          Number.isFinite(gaussian) &&
+          measured <= target &&
+          gaussian <= target;
+        const effective = Math.max(measured, gaussian, 1e-300);
+        const margin = Math.log10(target / effective);
+        passes[row][column] = pass;
+        margins[row][column] = margin;
+        if (pass) {
+          passing.push({
+            row,
+            column,
+            ctle: data.ctle[column],
+            taps,
+            measured,
+            gaussian,
+          });
+        }
+      }
+    }
+    const frontier = passing.filter(
+      (point) =>
+        !passing.some(
+          (other) =>
+            other.ctle <= point.ctle &&
+            other.taps <= point.taps &&
+            (other.ctle < point.ctle || other.taps < point.taps)
+        )
+    );
+    frontier.sort((a, b) => a.taps - b.taps || a.ctle - b.ctle);
+    return { passes, margins, passingCount: passing.length, frontier };
+  }
+
+  function drawDesignScene(ctx, width, height, data, state, options = {}) {
+    const geom = designGeometry(width, height);
+    const { plotLeft, plotTop, plotW, plotH } = geom;
+    const nx = data.ctle.length;
+    const ny = data.taps.length;
+    const cellW = plotW / nx;
+    const cellH = plotH / ny;
+    const showValues = cellW >= 58;
+    const valueFont = cellW >= 84 ? 11 : 10;
+
+    ctx.save();
+    ctx.fillStyle = theme.plot;
+    ctx.fillRect(0, 0, width, height);
+
+    for (let row = 0; row < ny; row += 1) {
+      const ffeIndex = ny - 1 - row;
+      for (let column = 0; column < nx; column += 1) {
+        const candidate = data.grid[ffeIndex][column];
+        const pass = state.passes[row][column];
+        const rgb = designCellColor(pass, state.margins[row][column]);
+        const x = plotLeft + column * cellW;
+        const y = plotTop + row * cellH;
+        ctx.fillStyle = fieldColorCss(rgb);
+        ctx.fillRect(x, y, cellW + 0.5, cellH + 0.5);
+        if (!pass) hatchDesignCell(ctx, x, y, cellW + 0.5, cellH + 0.5);
+        if (showValues) {
+          ctx.fillStyle = designTextColor(pass);
+          ctx.font = `${valueFont}px ${MONO_FONT}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(
+            formatSer(candidate.gaussian_ser_center),
+            x + cellW / 2,
+            y + cellH / 2 + 0.5
+          );
+        }
+      }
+    }
+
+    ctx.strokeStyle = "rgba(3,12,27,0.55)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let column = 1; column < nx; column += 1) {
+      const x = plotLeft + column * cellW;
+      ctx.moveTo(x, plotTop);
+      ctx.lineTo(x, plotTop + plotH);
+    }
+    for (let row = 1; row < ny; row += 1) {
+      const y = plotTop + row * cellH;
+      ctx.moveTo(plotLeft, y);
+      ctx.lineTo(plotLeft + plotW, y);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(236,231,218,0.2)";
+    ctx.strokeRect(plotLeft + 0.5, plotTop + 0.5, plotW - 1, plotH - 1);
+
+    for (const point of state.frontier) {
+      const x = plotLeft + point.column * cellW;
+      const y = plotTop + point.row * cellH;
+      ctx.save();
+      ctx.strokeStyle = "rgba(3,12,27,0.85)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
+      ctx.strokeStyle = theme.paper;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
+      ctx.restore();
+    }
+
+    if (options.hover) {
+      const x = plotLeft + options.hover.column * cellW;
+      const y = plotTop + options.hover.row * cellH;
+      ctx.save();
+      ctx.strokeStyle = "rgba(3,12,27,0.85)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
+      ctx.strokeStyle = theme.mint;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 1.5, y + 1.5, cellW - 3, cellH - 3);
+      ctx.restore();
+    }
+
+    ctx.fillStyle = theme.faint;
+    ctx.font = `11px ${MONO_FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    for (let column = 0; column < nx; column += 1) {
+      ctx.fillText(
+        String(data.ctle[column]),
+        plotLeft + column * cellW + cellW / 2,
+        plotTop + plotH + 15
+      );
+    }
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let row = 0; row < ny; row += 1) {
+      ctx.fillText(
+        String(data.taps[ny - 1 - row]),
+        plotLeft - 6,
+        plotTop + row * cellH + cellH / 2
+      );
+    }
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("CTLE peaking / dB", plotLeft + plotW / 2, height - 8);
+    ctx.translate(geom.compact ? 9 : geom.small ? 11 : 14, plotTop + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("FFE taps", 0, 0);
+    ctx.restore();
+  }
+
+  class DesignMap {
+    constructor(canvas, shell, data, radios, readout, answerEl, summary, frontierEl, tableHost, tableDetails) {
+      this.canvas = canvas;
+      this.shell = shell;
+      this.data = data;
+      this.radios = radios;
+      this.readout = readout;
+      this.answerEl = answerEl;
+      this.summary = summary;
+      this.frontierEl = frontierEl;
+      this.tableHost = tableHost;
+      this.tableDetails = tableDetails;
+      this.hover = null;
+      this.geometry = null;
+      this.ready = false;
+
+      const radioTargets = radios.map((radio) => Number(radio.value));
+      let target = data.defaultTarget;
+      if (!radioTargets.includes(target) && radioTargets.length) {
+        target = radioTargets[0];
+      }
+      this.target = target;
+      for (const radio of radios) {
+        radio.disabled = false;
+        radio.checked = Number(radio.value) === target;
+        radio.addEventListener("change", () => {
+          if (radio.checked) this.setTarget(Number(radio.value));
+        });
+      }
+
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.shell);
+      this.canvas.addEventListener("pointermove", (event) => {
+        this.setHover(this.cellAt(event));
+      });
+      this.canvas.addEventListener("pointerdown", (event) => {
+        this.setHover(this.cellAt(event));
+      });
+      this.canvas.addEventListener("pointerleave", (event) => {
+        if (event.pointerType === "mouse") this.setHover(null);
+      });
+      if (this.readout) this.readout.hidden = false;
+      this.draw();
+      this.updateResult();
+      this.updateReadout();
+    }
+
+    cellAt(event) {
+      if (!this.geometry) return null;
+      const rect = this.canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const { plotLeft, plotTop, plotW, plotH } = this.geometry;
+      if (x < plotLeft || x > plotLeft + plotW || y < plotTop || y > plotTop + plotH) {
+        return null;
+      }
+      const nx = this.data.ctle.length;
+      const ny = this.data.taps.length;
+      const column = Math.min(nx - 1, Math.floor(((x - plotLeft) / plotW) * nx));
+      const row = Math.min(ny - 1, Math.floor(((y - plotTop) / plotH) * ny));
+      return { row, column };
+    }
+
+    setHover(cell) {
+      const current = this.hover;
+      const same =
+        (!current && !cell) ||
+        (current && cell && current.row === cell.row && current.column === cell.column);
+      if (same) return;
+      this.hover = cell;
+      this.draw();
+      this.updateReadout();
+    }
+
+    setTarget(target) {
+      if (!Number.isFinite(target) || target === this.target) return;
+      this.target = target;
+      this.draw();
+      this.updateResult();
+      this.updateReadout();
+    }
+
+    draw() {
+      const fit = fitCanvas(this.canvas);
+      this.geometry = designGeometry(fit.width, fit.height);
+      this.state = computeDesignState(this.data, this.target);
+      this.ready = true;
+      drawDesignScene(fit.ctx, fit.width, fit.height, this.data, this.state, {
+        hover: this.hover,
+      });
+    }
+
+    handleResize() {
+      if (this.ready) this.draw();
+    }
+
+    updateResult() {
+      const total = this.data.ctle.length * this.data.taps.length;
+      const { passingCount, frontier } = this.state;
+      if (this.answerEl) {
+        this.answerEl.textContent = designAnswer(
+          frontier,
+          this.target,
+          passingCount
+        );
+      }
+      if (this.summary) {
+        this.summary.textContent =
+          passingCount === 0
+            ? `No configuration in this ${this.data.ctle.length} × ${this.data.taps.length} grid passes at target ${formatTarget(this.target)}.`
+            : `${passingCount} of ${total} configurations pass at target ${formatTarget(this.target)}.`;
+      }
+      this.canvas.setAttribute(
+        "aria-label",
+        `Pass map of CTLE peaking from ${this.data.ctle[0]} to ${this.data.ctle[this.data.ctle.length - 1]} decibels versus FFE tap count from ${this.data.taps[0]} to ${this.data.taps[this.data.taps.length - 1]} at target SER ${formatTarget(this.target)}. ${passingCount} of ${total} configurations pass the target; ${frontier.length} are on the Pareto frontier. Solid teal cells meet the target, with brighter teal meaning more margin; hatched brown cells miss it; outlined cells form the frontier. Labels are Gaussian-fit SER.`
+      );
+      this.updateTable();
+      if (!this.frontierEl) return;
+      this.frontierEl.replaceChildren();
+      if (!frontier.length) {
+        const item = document.createElement("li");
+        item.className = "design__frontier-empty";
+        item.textContent = "No passing point in this grid.";
+        this.frontierEl.append(item);
+        return;
+      }
+      for (const point of frontier) {
+        const item = document.createElement("li");
+        item.className = "design__frontier-item";
+        const marker = document.createElement("span");
+        marker.className = "design__frontier-marker";
+        marker.setAttribute("aria-hidden", "true");
+        const cost = document.createElement("span");
+        cost.className = "design__frontier-cost";
+        cost.textContent = equalizerLabel(point.ctle, point.taps);
+        const value = document.createElement("span");
+        value.className = "design__frontier-value";
+        value.textContent = `Gaussian SER ${formatSer(point.gaussian)} · ${designMeasuredLabel(point.measured, this.data.evalSymbols)}`;
+        item.append(marker, cost, value);
+        this.frontierEl.append(item);
+      }
+    }
+
+    updateTable() {
+      if (!this.tableHost) return;
+      const ny = this.data.taps.length;
+      const nx = this.data.ctle.length;
+      const table = document.createElement("table");
+      table.className = "field__table design__table";
+      const caption = document.createElement("caption");
+      const heldOut = this.data.evalSymbols
+        ? ` Measured SER covers ${formatCount(this.data.evalSymbols)} held-out symbols; 0 means no errors were observed.`
+        : "";
+      caption.textContent = `All ${nx * ny} candidates at target SER ${formatTarget(this.target)}. A candidate passes when both measured SER and Gaussian-fit SER are at or below the target.${heldOut}`;
+      table.append(caption);
+
+      const head = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      for (const label of [
+        "CTLE / dB",
+        "FFE taps",
+        "Gaussian SER",
+        "Measured SER",
+        "Result",
+      ]) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = label;
+        headRow.append(cell);
+      }
+      head.append(headRow);
+      table.append(head);
+
+      const body = document.createElement("tbody");
+      for (let ffeIndex = 0; ffeIndex < ny; ffeIndex += 1) {
+        for (let column = 0; column < nx; column += 1) {
+          const candidate = this.data.grid[ffeIndex][column];
+          const pass = this.state.passes[ny - 1 - ffeIndex][column];
+          const tableRow = document.createElement("tr");
+          const values = [
+            String(candidate.ctle_db),
+            String(candidate.ffe_taps),
+            formatSer(candidate.gaussian_ser_center),
+            formatSer(candidate.measured_ser),
+            pass ? "pass" : "miss",
+          ];
+          values.forEach((value, index) => {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            if (index === 4) cell.className = pass ? "is-pass" : "is-fail";
+            tableRow.append(cell);
+          });
+          body.append(tableRow);
+        }
+      }
+      table.append(body);
+      this.tableHost.replaceChildren(table);
+      if (this.tableDetails) {
+        this.tableDetails.hidden = false;
+        bindDisclosureLabel(this.tableDetails, nx * ny, "candidates");
+      }
+    }
+
+    updateReadout() {
+      if (!this.readout) return;
+      if (!this.hover) {
+        this.readout.textContent =
+          "Hover or tap a cell for its CTLE peaking, FFE length and SER.";
+        this.readout.classList.add("is-empty");
+        return;
+      }
+      const ny = this.data.taps.length;
+      const ffeIndex = ny - 1 - this.hover.row;
+      const candidate = this.data.grid[ffeIndex][this.hover.column];
+      const status = this.state.passes[this.hover.row][this.hover.column]
+        ? "meets"
+        : "misses";
+      this.readout.textContent = `${equalizerLabel(candidate.ctle_db, candidate.ffe_taps)} · Gaussian SER ${formatSer(candidate.gaussian_ser_center)} · ${designMeasuredLabel(candidate.measured_ser, this.data.evalSymbols)} · ${status} target ${formatTarget(this.target)}`;
+      this.readout.classList.remove("is-empty");
     }
   }
 
@@ -1095,7 +1651,9 @@
   }
 
   function showLoadError() {
-    $$(".chart-shell:not(.field__plot)").forEach((shell) => shell.classList.add("is-error"));
+    $$(".chart-shell:not(.field__plot):not(.design__plot)").forEach((shell) =>
+      shell.classList.add("is-error")
+    );
     const bench = $("#bench");
     if (bench) bench.dataset.state = "error";
     const status = $("#lab-status");
@@ -1328,10 +1886,66 @@
     }
   }
 
+  async function initDesignMap() {
+    const canvas = $("#design-map");
+    const shell = canvas ? canvas.closest(".design__plot") : null;
+    const radios = $$('input[name="design-target"]');
+    const readout = $("#design-readout");
+    const answerEl = $("#design-answer");
+    const summary = $("#design-summary");
+    const frontierEl = $("#design-frontier");
+    const resultEl = $("#design-result");
+    const tableHost = $("#design-table");
+    const tableDetails = $("#design-data");
+    if (!canvas || !shell) return;
+    try {
+      const response = await fetch("data/design.json");
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} while loading data/design.json`);
+      }
+      const data = parseDesignData(await response.json());
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+      new DesignMap(
+        canvas,
+        shell,
+        data,
+        radios,
+        readout,
+        answerEl,
+        summary,
+        frontierEl,
+        tableHost,
+        tableDetails
+      );
+      if (resultEl) resultEl.classList.remove("is-error");
+      shell.dataset.state = "ready";
+    } catch (error) {
+      console.error("SerDesLab: failed to load the design search.", error);
+      shell.classList.add("is-error");
+      shell.dataset.state = "error";
+      for (const radio of radios) radio.disabled = true;
+      if (readout) {
+        readout.hidden = true;
+        readout.textContent = "";
+      }
+      if (resultEl) resultEl.classList.add("is-error");
+      if (answerEl) answerEl.textContent = "";
+      if (summary) {
+        summary.textContent =
+          "Could not load data/design.json. The static 1e-12 map is shown; the CSV link has every candidate, or serve the docs folder over HTTP and reload.";
+      }
+      if (frontierEl) frontierEl.replaceChildren();
+      if (tableDetails) tableDetails.hidden = true;
+    }
+  }
+
   async function main() {
     initSky();
     setupCopy();
     initFieldMap();
+    initDesignMap();
 
     try {
       const response = await fetch("data/lab.json");

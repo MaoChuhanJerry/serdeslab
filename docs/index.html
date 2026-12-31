@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SerDesLab — a Python bench for high-speed links</title>
-  <meta name="description" content="SerDesLab is a small Python model of a high-speed serial link. Move the sampling clock, compare equalization stages, and see how the eye and timing margin change.">
+  <meta name="description" content="SerDesLab is a small Python model of a high-speed serial link. Move the sampling clock, compare equalization stages, and search for the least CTLE and FFE that meets a target SER.">
   <meta name="theme-color" content="#071225">
   <meta property="og:title" content="SerDesLab — move the sampling clock">
-  <meta property="og:description" content="A Python bench for high-speed serial links. Move the sampling clock and watch the eye close.">
+  <meta property="og:description" content="A Python bench for high-speed serial links. Move the sampling clock, watch the eye close, and find the least equalizer that closes it at a target SER.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://maochuhanjerry.github.io/serdeslab/">
   <meta property="og:image" content="https://maochuhanjerry.github.io/serdeslab/images/site-card.png">
@@ -43,6 +43,7 @@
       <a href="#lab">Lab</a>
       <a href="#model" class="nav__extra">Model</a>
       <a href="#field" class="nav__extra">Field</a>
+      <a href="#design">Design</a>
       <a href="https://github.com/MaoChuhanJerry/serdeslab">Source</a>
     </nav>
   </header>
@@ -240,12 +241,65 @@
       </div>
     </section>
 
+    <section class="section design" id="design" aria-labelledby="design-title">
+      <div class="section__inner">
+        <div class="design__grid">
+          <div class="design__copy">
+            <h2 id="design-title">How little is enough</h2>
+            <p>The field map above runs forward: channel and noise in, SER out. This one runs the question backward. For a target SER, it searches CTLE peaking in 2 dB steps from 0 to 12 dB and FFE length from 0 to 7 taps at the demo channel, 0.35&times; baud and 30 dB SNR.</p>
+            <p>A candidate passes when both measured SER and Gaussian-fit SER are at or below the target. The outlined cells are the Pareto frontier: no other passing cell uses no more CTLE peaking and no more FFE taps, with at least one strictly lower. The frontier ranks cost, not SER margin; read the numbers before choosing a point.</p>
+            <fieldset class="targets" id="design-targets">
+              <legend>Target SER</legend>
+              <label class="target"><input type="radio" name="design-target" value="1e-3" disabled><span>1e-3</span></label>
+              <label class="target"><input type="radio" name="design-target" value="1e-4" disabled><span>1e-4</span></label>
+              <label class="target"><input type="radio" name="design-target" value="1e-6" disabled><span>1e-6</span></label>
+              <label class="target"><input type="radio" name="design-target" value="1e-9" disabled><span>1e-9</span></label>
+              <label class="target"><input type="radio" name="design-target" value="1e-12" disabled checked><span>1e-12</span></label>
+            </fieldset>
+            <p class="field__note">PRBS15 · 24,000 symbols (12,000 held out)<br>32 samples/UI · channel BW 0.35&times; baud<br>SNR 30 dB · seed 7 · no DFE.</p>
+            <p class="design__caveat">The 1e-12 pass is Gaussian-fit-led: 12,000 held-out symbols cannot resolve that rate. Frontiers were stable for seeds 7–10 at all five targets; counts can move with the seed.</p>
+            <p class="design__caveat">The no-CTLE point is a property of this model: AWGN is added before an ideal CTLE, so peaking costs noise margin. At 24 dB SNR it misses 1e-12.</p>
+            <a class="link" href="data/design_pam4.csv">Download the 1e-12 design CSV</a>
+          </div>
+          <figure class="design__plate">
+            <div class="chart-shell design__plot" data-chart="design" data-state="loading">
+              <canvas id="design-map" class="chart-canvas" role="img" aria-describedby="design-answer design-summary" aria-label="Pass map of CTLE peaking from 0 to 12 decibels versus FFE tap count from 0 to 7 at target SER 1e-12. Solid teal cells meet the target, with brighter teal meaning more margin; hatched brown cells miss it; outlined cells form the Pareto frontier. Cell labels are Gaussian-fit SER."></canvas>
+              <picture class="chart-fallback">
+                <source media="(max-width: 700px)" srcset="images/design_pam4_mobile.webp">
+                <img src="images/design_pam4.webp" alt="Pass map of CTLE peaking from 0 to 12 decibels versus FFE tap count from 0 to 7 at target SER 1e-12. Solid teal cells meet the target, hatched brown cells miss it, and the Pareto frontier is outlined." loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <p class="field__readout" id="design-readout" hidden></p>
+            <ul class="design__key" aria-label="Design pass-map key">
+              <li><span class="design__key-swatch design__key-swatch--pass" aria-hidden="true"></span>meets target</li>
+              <li><span class="design__key-swatch design__key-swatch--miss" aria-hidden="true"></span>misses target</li>
+              <li><span class="design__key-swatch design__key-swatch--frontier" aria-hidden="true"></span>Pareto frontier</li>
+            </ul>
+            <figcaption>CTLE peaking on the horizontal axis and FFE taps on the vertical axis. Cell labels are Gaussian-fit SER. Solid cells meet the target, with brighter teal meaning more margin; hatched cells miss it; the bone outline is the Pareto frontier.</figcaption>
+            <div class="design__result" id="design-result">
+              <div class="design__status" role="status">
+                <p class="design__answer" id="design-answer">Loading the design search…</p>
+                <p class="design__summary" id="design-summary"></p>
+              </div>
+              <h3 class="design__result-title" id="design-result-title">Pareto frontier</h3>
+              <ul class="design__frontier" id="design-frontier" aria-label="Pareto frontier configurations"></ul>
+            </div>
+            <details class="field__data" id="design-data" hidden>
+              <summary>Show all 56 candidates</summary>
+              <div class="field__table-wrap design__table-wrap" id="design-table"></div>
+            </details>
+            <noscript><p class="noscript-note">The design search needs JavaScript. The static figure shows the 1e-12 map, where the frontier is a 5-tap FFE; the CSV link has every candidate.</p></noscript>
+          </figure>
+        </div>
+      </div>
+    </section>
+
     <section class="section run" id="run" aria-labelledby="run-title">
       <div class="section__inner">
         <div class="run__grid">
           <div class="run__copy">
             <h2 id="run-title">Run it</h2>
-            <p>The package is Python 3.10 or newer, with NumPy and Matplotlib. The demo rebuilds the figures under <code>docs/images</code>; the sweep command writes a heat map and CSV. The repository has a Python unittest suite and a browser check for this page.</p>
+            <p>The package is Python 3.10 or newer, with NumPy and Matplotlib. The demo rebuilds the figures under <code>docs/images</code>; the sweep command writes a heat map and CSV, and the design command writes a candidate grid and its Pareto frontier. The repository has a Python unittest suite and a browser check for this page.</p>
             <div class="run__links">
               <a class="link" href="https://github.com/MaoChuhanJerry/serdeslab">Repository</a>
               <a class="link" href="https://github.com/MaoChuhanJerry/serdeslab#readme">README</a>
@@ -260,7 +314,8 @@
             </div>
             <pre class="terminal__body"><code id="commands">pip install "git+<wbr>https://<wbr>github.com/<wbr>MaoChuhanJerry/<wbr>serdeslab.git"
 serdeslab demo
-serdeslab sweep --metric eye_width</code></pre>
+serdeslab sweep --metric eye_width
+serdeslab design --target-ser 1e-4</code></pre>
           </div>
         </div>
       </div>

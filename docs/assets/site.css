@@ -388,6 +388,13 @@ code {
   background: var(--ink-plot);
 }
 
+.chart-fallback img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .chart-shell--hero .chart-fallback {
   background: transparent;
 }
@@ -437,6 +444,7 @@ code {
 
 .section-head h2,
 .field__copy h2,
+.design__copy h2,
 .run__copy h2 {
   margin: 0;
   color: var(--paper);
@@ -939,11 +947,13 @@ code {
   gap: clamp(2rem, 4.5vw, 5.5rem);
 }
 
-.field__copy h2 {
+.field__copy h2,
+.design__copy h2 {
   margin-bottom: clamp(1.4rem, 2.8vw, 2.4rem);
 }
 
-.field__copy p {
+.field__copy p,
+.design__copy p {
   max-width: 46ch;
   margin: 0;
   color: var(--muted);
@@ -959,7 +969,8 @@ code {
   line-height: 1.6 !important;
 }
 
-.field__copy .link {
+.field__copy .link,
+.design__copy .link {
   margin-top: 1.5rem;
 }
 
@@ -983,6 +994,256 @@ code {
   color: var(--faint);
   font-size: 0.78rem;
   line-height: 1.55;
+}
+
+/* Design search */
+
+.design {
+  background: var(--ink);
+}
+
+.design__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  align-items: start;
+  gap: clamp(2rem, 4.5vw, 5.5rem);
+}
+
+.design__copy p + p {
+  margin-top: 1.05em;
+}
+
+.design__copy .design__caveat {
+  margin-top: 0.75rem;
+  color: var(--faint);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.design__plate {
+  margin: 0;
+  min-width: 0;
+}
+
+.design__plot {
+  aspect-ratio: 10.8 / 7.2;
+  border: 1px solid var(--rule);
+  background: var(--ink-plot);
+}
+
+.design__plot .chart-canvas {
+  cursor: crosshair;
+}
+
+.design__plate figcaption {
+  margin-top: 0.85rem;
+  color: var(--faint);
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.5rem;
+  min-width: 0;
+  margin: 1.4rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.targets legend {
+  width: 100%;
+  padding: 0 0 0.55rem;
+  color: var(--faint);
+  font-family: var(--font-text);
+  font-size: 0.78rem;
+  line-height: 1.2;
+}
+
+.target {
+  position: relative;
+}
+
+.target input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.target span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--rule-strong);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 180ms ease-out, border-color 180ms ease-out, background-color 180ms ease-out;
+}
+
+.target:hover span {
+  color: var(--paper);
+  border-color: var(--paper);
+}
+
+.target:has(input:checked) span {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: rgba(123, 241, 220, 0.08);
+}
+
+.target:has(input:focus-visible) span {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+
+.target:has(input:disabled) span {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.design__key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.design__key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.design__key-swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  border: 1px solid var(--rule-strong);
+}
+
+.design__key-swatch--pass {
+  background: linear-gradient(135deg, #2b8f86, #7bf1dc);
+}
+
+.design__key-swatch--miss {
+  background: repeating-linear-gradient(
+    135deg,
+    #241a14 0 3px,
+    #6b4a2b 3px 4px
+  );
+}
+
+.design__key-swatch--frontier {
+  border-color: var(--paper);
+  background: var(--ink-plot);
+}
+
+.design__result {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+
+.design__answer {
+  margin: 0;
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 1.8vw, 1.75rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.design__summary {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.design__result.is-error .design__answer,
+.design__result.is-error .design__result-title,
+.design__result.is-error .design__frontier {
+  display: none;
+}
+
+.design__result-title {
+  margin: 0.9rem 0 0;
+  color: var(--faint);
+  font-family: var(--font-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.design__frontier {
+  margin: 0.15rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design__frontier-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.65rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.design__frontier-item:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+
+.design__frontier-marker {
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: none;
+  border: 1px solid var(--paper);
+}
+
+.design__frontier-cost {
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.design__frontier-value {
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.design__frontier-empty {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--rule);
+  color: var(--faint);
+  font-size: 0.8rem;
+}
+
+.design__table .is-pass {
+  color: var(--mint);
+}
+
+.design__table .is-fail {
+  color: var(--amber);
 }
 
 .field__readout {
@@ -1313,6 +1574,7 @@ code {
   }
 
   .field__grid,
+  .design__grid,
   .run__grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 2.5rem;
@@ -1373,6 +1635,7 @@ code {
 
   .section-head h2,
   .field__copy h2,
+  .design__copy h2,
   .run__copy h2 {
     font-size: clamp(2.4rem, 9vw, 3.4rem);
   }
@@ -1425,10 +1688,6 @@ code {
   .chart-shell--hero {
     height: 18rem;
   }
-
-  .field__plate img {
-    border-width: 1px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1449,7 +1708,9 @@ code {
   display: none;
 }
 
-.no-js .bench__controls {
+.no-js .bench__controls,
+.no-js .targets,
+.no-js .design__result {
   display: none;
 }
 

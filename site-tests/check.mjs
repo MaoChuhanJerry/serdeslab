@@ -97,6 +97,7 @@ async function preparePage(context) {
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   await page.goto(baseUrl, { waitUntil: "load" });
   await page.waitForSelector('#bench[data-state="ready"]', { timeout: 30000 });
+  await page.waitForSelector('.design__plot[data-state="ready"]', { timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1900);
   return { page, errors, requests };
@@ -311,6 +312,199 @@ try {
     "field readout did not follow the pointer"
   );
 
+  await page.locator(".design__plot").scrollIntoViewIfNeeded();
+  await page.waitForSelector('.design__plot[data-state="ready"]', { timeout: 10000 });
+  await page.waitForTimeout(250);
+  const designSignature = () =>
+    page.evaluate(() => {
+      const canvas = document.querySelector("#design-map");
+      const context2d = canvas.getContext("2d");
+      const data = context2d.getImageData(0, 0, canvas.width, canvas.height).data;
+      let sum = 0;
+      for (let index = 0; index < data.length; index += 4093) {
+        sum = (sum + data[index] * ((index % 89) + 1)) % 1000000007;
+      }
+      return sum;
+    });
+  const designInitial = await page.evaluate(() => {
+    const canvas = document.querySelector("#design-map");
+    const fallback = document.querySelector(".design__plot .chart-fallback");
+    const readout = document.querySelector("#design-readout");
+    const radios = Array.from(document.querySelectorAll('input[name="design-target"]'));
+    return {
+      width: canvas.width,
+      height: canvas.height,
+      fallback: getComputedStyle(fallback).visibility,
+      readoutHidden: readout.hidden,
+      readout: readout.textContent,
+      targetCount: radios.length,
+      disabledCount: radios.filter((radio) => radio.disabled).length,
+      checked: radios.find((radio) => radio.checked)?.value,
+      answer: document.querySelector("#design-answer")?.textContent,
+      summary: document.querySelector("#design-summary")?.textContent,
+      frontierCount: document.querySelectorAll("#design-frontier .design__frontier-item").length,
+      frontierText: document.querySelector("#design-frontier")?.textContent,
+      aria: canvas.getAttribute("aria-label"),
+      state: document.querySelector(".design__plot")?.dataset.state,
+      keyCount: document.querySelectorAll(".design__key li").length,
+      keyText: document.querySelector(".design__key")?.textContent,
+      detailsHidden: document.querySelector("#design-data")?.hidden,
+      detailsSummary: document.querySelector("#design-data summary")?.textContent,
+      tableRows: document.querySelectorAll("#design-table tbody tr").length,
+      tableHeaders: document.querySelectorAll("#design-table thead th").length,
+      tablePass: document.querySelectorAll("#design-table .is-pass").length,
+      tableCaption: document.querySelector("#design-table caption")?.textContent,
+    };
+  });
+  const designInitialSignature = await designSignature();
+  check(designInitial.state === "ready", "design search did not load");
+  check(designInitial.width > 0 && designInitial.height > 0, "design canvas has no dimensions");
+  check(designInitial.fallback === "hidden", "design fallback should be hidden when the live map is ready");
+  check(designInitial.targetCount === 5 && designInitial.disabledCount === 0, "design target controls are not usable");
+  check(designInitial.checked === "1e-12", "design target does not default to 1e-12");
+  check(
+    designInitial.answer === "At 1e-12 the frontier is one point: 5-tap FFE.",
+    "design answer is wrong at the default target"
+  );
+  check(
+    designInitial.summary === "12 of 56 configurations pass at target 1e-12.",
+    "design summary is wrong at the default target"
+  );
+  check(designInitial.frontierCount === 1, "default design frontier should have one point");
+  check(
+    designInitial.frontierText.includes("5-tap FFE") &&
+      designInitial.frontierText.includes("Gaussian SER 9.26e-25") &&
+      designInitial.frontierText.includes("0 errors in 12,000 held out"),
+    "default design frontier values are missing"
+  );
+  check(designInitial.aria.includes("target SER 1e-12"), "design canvas aria-label did not name the target");
+  check(designInitial.aria.includes("hatched brown cells"), "design canvas aria-label does not name the hatched cells");
+  check(!designInitial.readoutHidden && designInitial.readout.includes("Hover or tap a cell"), "design readout prompt is missing");
+  check(designInitialSignature > 0, "design map did not draw");
+  check(
+    designInitial.keyCount === 3 &&
+      designInitial.keyText.includes("meets target") &&
+      designInitial.keyText.includes("misses target") &&
+      designInitial.keyText.includes("Pareto frontier"),
+    "design pass-map key is incomplete"
+  );
+  check(designInitial.detailsHidden === false, "design candidate table should be available when the map is ready");
+  check(designInitial.detailsSummary === "Show all 56 candidates", "design disclosure label is wrong");
+  check(designInitial.tableRows === 56, "design candidate table does not have 56 rows");
+  check(designInitial.tableHeaders === 5, "design candidate table does not have five columns");
+  check(designInitial.tablePass === 12, "design candidate table has the wrong pass count at 1e-12");
+  check(designInitial.tableCaption.includes("target SER 1e-12"), "design table caption did not name the target");
+  check(designInitial.tableCaption.includes("12,000 held-out"), "design table caption did not name the held-out length");
+
+  await page.locator("#design-data summary").click();
+  await page.waitForTimeout(150);
+  const designOpen = await page.evaluate(() => ({
+    open: document.querySelector("#design-data")?.open,
+    label: document.querySelector("#design-data summary")?.textContent,
+  }));
+  check(
+    designOpen.open && designOpen.label === "Hide all 56 candidates",
+    "design disclosure did not toggle to its hide label"
+  );
+  await page.locator("#design-data summary").click();
+  await page.waitForTimeout(150);
+
+  const designHover = await page.evaluate(() => {
+    const canvas = document.querySelector("#design-map");
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        pointerType: "mouse",
+        clientX: rect.left + rect.width * 0.2,
+        clientY: rect.top + rect.height * 0.2,
+      })
+    );
+    return document.querySelector("#design-readout").textContent;
+  });
+  check(
+    designHover.includes("CTLE") &&
+      designHover.includes("FFE") &&
+      designHover.includes("Gaussian SER") &&
+      designHover.includes("meets target 1e-12"),
+    "design hover readout is wrong"
+  );
+
+  await page.locator("#design-targets label.target").filter({ hasText: "1e-4" }).click();
+  await page.waitForTimeout(250);
+  const designMedium = await page.evaluate(() => ({
+    checked: document.querySelector('input[name="design-target"]:checked')?.value,
+    answer: document.querySelector("#design-answer")?.textContent,
+    summary: document.querySelector("#design-summary")?.textContent,
+    frontierCount: document.querySelectorAll("#design-frontier .design__frontier-item").length,
+    frontierText: document.querySelector("#design-frontier")?.textContent,
+    aria: document.querySelector("#design-map")?.getAttribute("aria-label"),
+    tablePass: document.querySelectorAll("#design-table .is-pass").length,
+    tableCaption: document.querySelector("#design-table caption")?.textContent,
+  }));
+  const designMediumSignature = await designSignature();
+  check(designMedium.checked === "1e-4", "design target did not switch to 1e-4");
+  check(
+    designMedium.answer === "At 1e-4 the frontier has 2 points: CTLE 4 dB; 3-tap FFE.",
+    "design answer is wrong at 1e-4"
+  );
+  check(
+    designMedium.summary === "39 of 56 configurations pass at target 1e-4.",
+    "design summary is wrong at 1e-4"
+  );
+  check(designMedium.frontierCount === 2, "design frontier at 1e-4 should have two points");
+  check(
+    designMedium.frontierText.includes("CTLE 4 dB") &&
+      designMedium.frontierText.includes("3-tap FFE"),
+    "design frontier at 1e-4 is missing a Pareto point"
+  );
+  check(designMedium.aria.includes("target SER 1e-4"), "design canvas aria-label did not update");
+  check(designMediumSignature !== designInitialSignature, "design map did not redraw for a new target");
+  check(designMedium.tablePass === 39, "design candidate table did not update its pass count");
+  check(designMedium.tableCaption.includes("target SER 1e-4"), "design table caption did not update");
+
+  await page.locator("#design-targets label.target").filter({ hasText: "1e-3" }).click();
+  await page.waitForTimeout(250);
+  const designRelaxed = await page.evaluate(() => ({
+    checked: document.querySelector('input[name="design-target"]:checked')?.value,
+    answer: document.querySelector("#design-answer")?.textContent,
+    summary: document.querySelector("#design-summary")?.textContent,
+    frontierCount: document.querySelectorAll("#design-frontier .design__frontier-item").length,
+  }));
+  check(designRelaxed.checked === "1e-3", "design target did not switch to 1e-3");
+  check(
+    designRelaxed.answer ===
+      "At 1e-3 the frontier has 3 points: CTLE 4 dB; CTLE 2 dB + 2-tap FFE; 3-tap FFE.",
+    "design answer is wrong at 1e-3"
+  );
+  check(
+    designRelaxed.summary === "47 of 56 configurations pass at target 1e-3.",
+    "design summary is wrong at 1e-3"
+  );
+  check(designRelaxed.frontierCount === 3, "design frontier at 1e-3 should have three points");
+
+  await page.locator("#design-targets label.target").filter({ hasText: "1e-12" }).click();
+  await page.waitForTimeout(250);
+  check(
+    (await page.evaluate(() => document.querySelector("#design-summary")?.textContent)) ===
+      "12 of 56 configurations pass at target 1e-12.",
+    "design target did not return to 1e-12"
+  );
+
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(250);
+  const designKeyboard = await page.evaluate(() => ({
+    checked: document.querySelector('input[name="design-target"]:checked')?.value,
+    summary: document.querySelector("#design-summary")?.textContent,
+  }));
+  check(
+    designKeyboard.checked === "1e-9" &&
+      designKeyboard.summary === "15 of 56 configurations pass at target 1e-9.",
+    "design target radios did not respond to the keyboard"
+  );
+  await page.locator("#design-targets label.target").filter({ hasText: "1e-12" }).click();
+  await page.waitForTimeout(200);
+
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(300);
   const copyStatus = await page.evaluate(async () => {
@@ -332,16 +526,22 @@ try {
         document.querySelectorAll(".stage, #offset, #center-clock, #copy-command"),
         (element) => Math.round(element.getBoundingClientRect().height)
       );
+      const designTargetHeights = Array.from(
+        document.querySelectorAll("#design-targets .target"),
+        (element) => Math.round(element.getBoundingClientRect().height)
+      );
       return {
         scrollWidth: document.documentElement.scrollWidth,
         viewport: window.innerWidth,
         charts: Array.from(document.querySelectorAll(".bench .chart-shell")).map(
           (element) => Math.round(element.getBoundingClientRect().height)
         ),
+        designChart: Math.round(document.querySelector(".design__plot").getBoundingClientRect().height),
         controlsWidth: Math.round(controls.width),
         stageWidth: Math.round(stageList.width),
         clockWidth: Math.round(clock.width),
         targetHeights,
+        designTargetHeights,
       };
     });
     check(layout.scrollWidth <= width + 1, `horizontal overflow at ${width}px`);
@@ -354,6 +554,11 @@ try {
         layout.targetHeights.every((height) => height >= 44),
         `mobile control target below 44px: ${layout.targetHeights.join(", ")}`
       );
+      check(
+        layout.designTargetHeights.every((height) => height >= 44),
+        `mobile design target below 44px: ${layout.designTargetHeights.join(", ")}`
+      );
+      check(layout.designChart > 150, "mobile design chart is too short");
     }
   }
 
@@ -368,10 +573,12 @@ try {
   const reducedState = await reduced.page.evaluate(() => ({
     reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
     state: document.querySelector("#bench")?.dataset.state,
+    designState: document.querySelector(".design__plot")?.dataset.state,
     sky: document.querySelectorAll("#sky canvas").length,
   }));
   check(reducedState.reduced, "reduced-motion preference was not applied");
   check(reducedState.state === "ready", "reduced-motion page did not load the lab");
+  check(reducedState.designState === "ready", "reduced-motion page did not load the design search");
   check(reducedState.sky > 0, "reduced-motion page lost the sky canvas");
   check(reduced.errors.length === 0, `console errors in reduced motion: ${reduced.errors.join(" | ")}`);
   await reducedContext.close();
@@ -414,6 +621,51 @@ try {
   check(fieldErrorState.readoutHidden && fieldErrorState.detailsHidden, "field readout/table should stay hidden on load error");
   await fieldErrorContext.close();
 
+  const designErrorContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const designErrorPage = await designErrorContext.newPage();
+  await designErrorPage.route("**/data/design.json", (route) => route.abort());
+  await designErrorPage.goto(baseUrl, { waitUntil: "load" });
+  await designErrorPage.waitForSelector("#bench[data-state=ready]", { timeout: 15000 });
+  await designErrorPage.waitForSelector('.design__plot[data-state="error"]', { timeout: 10000 });
+  const designErrorState = await designErrorPage.evaluate(() => ({
+    state: document.querySelector(".design__plot")?.dataset.state,
+    error: document.querySelector(".design__plot")?.classList.contains("is-error"),
+    fallback: getComputedStyle(document.querySelector(".design__plot .chart-fallback")).visibility,
+    disabled: Array.from(document.querySelectorAll('input[name="design-target"]')).every(
+      (radio) => radio.disabled
+    ),
+    summary: document.querySelector("#design-summary")?.textContent,
+    answerDisplay: getComputedStyle(document.querySelector("#design-answer")).display,
+    titleDisplay: getComputedStyle(document.querySelector("#design-result-title")).display,
+    resultError: document.querySelector("#design-result")?.classList.contains("is-error"),
+    frontierCount: document.querySelectorAll("#design-frontier .design__frontier-item").length,
+    readoutHidden: document.querySelector("#design-readout")?.hidden,
+    detailsHidden: document.querySelector("#design-data")?.hidden,
+    labState: document.querySelector("#bench")?.dataset.state,
+  }));
+  check(designErrorState.state === "error", "design error state was not set");
+  check(designErrorState.error, "design fallback shell was not marked");
+  check(designErrorState.fallback === "visible", "design fallback image is not visible on load error");
+  check(designErrorState.disabled, "design target controls should be disabled on load error");
+  check(
+    designErrorState.resultError &&
+      designErrorState.answerDisplay === "none" &&
+      designErrorState.titleDisplay === "none",
+    "design error state left the answer or frontier heading visible"
+  );
+  check(
+    designErrorState.summary.includes("Could not load data/design.json"),
+    "design load error message is missing"
+  );
+  check(
+    designErrorState.frontierCount === 0 &&
+      designErrorState.readoutHidden &&
+      designErrorState.detailsHidden,
+    "design frontier/readout/table should stay empty on load error"
+  );
+  check(designErrorState.labState === "ready", "lab should still work when the design data fails");
+  await designErrorContext.close();
+
   const noJsContext = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     javaScriptEnabled: false,
@@ -430,6 +682,13 @@ try {
     fieldFallback: getComputedStyle(document.querySelector(".field__plot .chart-fallback")).visibility,
     fieldReadoutHidden: document.querySelector("#field-readout").hidden,
     fieldDetailsHidden: document.querySelector("#field-data").hidden,
+    designCanvas: getComputedStyle(document.querySelector("#design-map")).display,
+    designFallback: getComputedStyle(document.querySelector(".design__plot .chart-fallback")).visibility,
+    designControls: getComputedStyle(document.querySelector("#design-targets")).display,
+    designResult: getComputedStyle(document.querySelector("#design-result")).display,
+    designKey: getComputedStyle(document.querySelector(".design__key")).display,
+    designReadoutHidden: document.querySelector("#design-readout").hidden,
+    designDetailsHidden: document.querySelector("#design-data").hidden,
   }));
   check(noJsState.noJs, "no-js class is missing");
   check(noJsState.fallback === "visible", "hero fallback is missing without JavaScript");
@@ -438,6 +697,13 @@ try {
   check(noJsState.fieldCanvas === "none", "field canvas is visible without JavaScript");
   check(noJsState.fieldFallback === "visible", "field fallback is missing without JavaScript");
   check(noJsState.fieldReadoutHidden && noJsState.fieldDetailsHidden, "field readout/table should stay hidden without JavaScript");
+  check(noJsState.designCanvas === "none", "design canvas is visible without JavaScript");
+  check(noJsState.designFallback === "visible", "design fallback is missing without JavaScript");
+  check(noJsState.designControls === "none", "design target controls are visible without JavaScript");
+  check(noJsState.designResult === "none", "design frontier is visible without JavaScript");
+  check(noJsState.designKey !== "none", "design pass-map key is missing without JavaScript");
+  check(noJsState.designReadoutHidden, "design readout should stay hidden without JavaScript");
+  check(noJsState.designDetailsHidden, "design candidate table should stay hidden without JavaScript");
   await noJsContext.close();
 
   console.log(`PASS ${checks} site checks`);

@@ -10,6 +10,7 @@ from typing import Sequence
 import numpy as np
 
 from . import __version__
+from .design import DEFAULT_CTLE_VALUES, DEFAULT_FFE_TAPS, design_link
 from .labels import (
     equalization_label,
     format_baud,
@@ -52,6 +53,8 @@ EPILOG = """examples:
   serdeslab run --mod pam4 --no-noise --ctle 0 --ffe 0 --dfe 0
   serdeslab sweep
   serdeslab sweep --x-param bw --x-start 0.20 --x-stop 0.40 --x-points 5 --y-param snr --y-start 20 --y-stop 32 --y-points 4 --metric eye_width
+  serdeslab design
+  serdeslab design --target-ser 1e-4 --ctle-values 0,2,4,6,8,10,12 --ffe-taps 0,1,2,3,4,5,6,7
 """
 
 
@@ -66,7 +69,11 @@ def _get_plotting():
     return plotting
 
 
-def _add_config_options(parser: argparse.ArgumentParser) -> None:
+def _add_config_options(
+    parser: argparse.ArgumentParser,
+    *,
+    exclude: set[str] | frozenset[str] = frozenset(),
+) -> None:
     defaults = LinkConfig()
     parser.add_argument(
         "--mod",
@@ -123,38 +130,42 @@ def _add_config_options(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="disable receiver noise (overrides --snr)",
     )
-    parser.add_argument(
-        "--ctle",
-        type=float,
-        default=defaults.ctle_db,
-        help="CTLE high-frequency peaking in dB (0 disables)",
-    )
+    if "ctle" not in exclude:
+        parser.add_argument(
+            "--ctle",
+            type=float,
+            default=defaults.ctle_db,
+            help="CTLE high-frequency peaking in dB (0 disables)",
+        )
     parser.add_argument(
         "--ctle-zero",
         type=float,
         default=defaults.ctle_zero,
         help="CTLE zero frequency as a fraction of baud",
     )
-    parser.add_argument(
-        "--ffe",
-        dest="ffe_taps",
-        type=int,
-        default=defaults.ffe_taps,
-        help="number of least-squares FFE taps (0 disables)",
-    )
-    parser.add_argument(
-        "--ffe-delay",
-        type=int,
-        default=defaults.ffe_delay,
-        help="FFE target-symbol delay in UI (default: taps // 2)",
-    )
-    parser.add_argument(
-        "--dfe",
-        dest="dfe_taps",
-        type=int,
-        default=defaults.dfe_taps,
-        help="number of decision-feedback taps (0 disables)",
-    )
+    if "ffe" not in exclude:
+        parser.add_argument(
+            "--ffe",
+            dest="ffe_taps",
+            type=int,
+            default=defaults.ffe_taps,
+            help="number of least-squares FFE taps (0 disables)",
+        )
+    if "ffe-delay" not in exclude:
+        parser.add_argument(
+            "--ffe-delay",
+            type=int,
+            default=defaults.ffe_delay,
+            help="FFE target-symbol delay in UI (default: taps // 2)",
+        )
+    if "dfe" not in exclude:
+        parser.add_argument(
+            "--dfe",
+            dest="dfe_taps",
+            type=int,
+            default=defaults.dfe_taps,
+            help="number of decision-feedback taps (0 disables)",
+        )
     parser.add_argument(
         "--rj",
         type=float,
@@ -191,12 +202,13 @@ def _add_config_options(parser: argparse.ArgumentParser) -> None:
         default=defaults.margin,
         help="zero padding symbols at each end of the payload",
     )
-    parser.add_argument(
-        "--target-ser",
-        type=float,
-        default=DEFAULT_TARGET_SER,
-        help="SER used to quote eye width (default: 1e-12)",
-    )
+    if "target-ser" not in exclude:
+        parser.add_argument(
+            "--target-ser",
+            type=float,
+            default=DEFAULT_TARGET_SER,
+            help="SER used to quote eye width (default: 1e-12)",
+        )
     parser.add_argument(
         "--bathtub-points",
         type=int,
@@ -691,6 +703,98 @@ def command_sweep(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_float_list(raw: str, label: str) -> list[float]:
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts:
+        raise ValueError(f"{label} needs at least one value")
+    try:
+        return [float(part) for part in parts]
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a comma-separated list of numbers") from exc
+
+
+def _parse_int_list(raw: str, label: str) -> list[int]:
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts:
+        raise ValueError(f"{label} needs at least one value")
+    try:
+        return [int(part) for part in parts]
+    except ValueError as exc:
+        raise ValueError(f"{label} must be a comma-separated list of integers") from exc
+
+
+def command_design(args: argparse.Namespace) -> int:
+    config = _config_from_args(args)
+    ctle_values = sorted(set(_parse_float_list(args.ctle_values, "--ctle-values")))
+    ffe_taps = sorted(set(_parse_int_list(args.ffe_taps, "--ffe-taps")))
+    total = len(ctle_values) * len(ffe_taps)
+
+    print(scenario_title(config))
+    print(_sweep_description(replace(config, ffe_taps=0), {"ctle_db"}))
+    print(
+        f"Searching {len(ctle_values)} x {len(ffe_taps)} = {total} CTLE/FFE "
+        f"configurations; target SER {format_rate(args.target_ser)}"
+    )
+    print(
+        "  A candidate passes when both measured and Gaussian-fit SER are at "
+        "or below the target; the frontier is over CTLE peaking and FFE taps."
+    )
+    progress_step = max(1, total // 8)
+
+    def report(completed: int, count: int) -> None:
+        if completed == count or completed % progress_step == 0:
+            print(f"  searched {completed}/{count}", flush=True)
+
+    result = design_link(
+        config,
+        target_ser=args.target_ser,
+        ctle_values=ctle_values,
+        ffe_taps=ffe_taps,
+        n_offsets=args.bathtub_points,
+        progress=report,
+    )
+    print(
+        f"{result.passing_count} of {total} configurations meet target "
+        f"{format_rate(args.target_ser)} "
+        "(measured and Gaussian SER are both at or below target)."
+    )
+    if result.frontier:
+        headers = [
+            "CTLE dB",
+            "FFE taps",
+            "Gaussian SER",
+            "measured SER",
+            "eye width",
+            "eye height",
+        ]
+        rows = [
+            [
+                f"{point.ctle_db:g}",
+                str(point.ffe_taps),
+                format_rate(point.gaussian_ser_center),
+                format_rate(point.measured_ser),
+                f"{point.eye_width:.3f}",
+                f"{point.eye_height:.2f}",
+            ]
+            for point in result.frontier
+        ]
+        print(
+            "Pareto frontier (no other passing candidate uses no more of both "
+            "with at least one strictly lower):"
+        )
+        _print_table(headers, rows)
+    else:
+        print(
+            "No configuration in this grid passes at target "
+            f"{format_rate(args.target_ser)}; widen the search or relax "
+            "--target-ser."
+        )
+
+    csv_path = result.write_csv(Path(args.csv))
+    print(f"Wrote {csv_path}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="serdeslab",
@@ -806,6 +910,54 @@ def _build_parser() -> argparse.ArgumentParser:
         "--dpi", type=int, default=DEFAULT_DPI, help="PNG resolution"
     )
     sweep.set_defaults(func=command_sweep)
+
+    design = subparsers.add_parser(
+        "design",
+        help="search CTLE peaking and FFE length for a target SER",
+        description=(
+            "Search CTLE peaking and FFE tap count for configurations that "
+            "meet a target SER. The result is a CSV of all candidates plus "
+            "the Pareto frontier over (CTLE dB, FFE taps). DFE is not part of "
+            "the search. Defaults are 24,000 symbols, 32 samples/UI and 61 "
+            "bathtub offsets, matching the demo link; use --symbols 6000 "
+            "--sps 16 for a quicker, noisier scout."
+        ),
+    )
+    _add_config_options(
+        design,
+        exclude={"ctle", "ffe", "ffe-delay", "dfe", "target-ser"},
+    )
+    design.add_argument(
+        "--target-ser",
+        type=float,
+        default=DEFAULT_TARGET_SER,
+        help="pass/fail target SER and eye-width target (default: 1e-12)",
+    )
+    design.set_defaults(
+        n_symbols=24000,
+        sps=32,
+        bathtub_points=61,
+        ctle=0.0,
+        ffe_taps=0,
+        ffe_delay=None,
+        dfe_taps=0,
+    )
+    design.add_argument(
+        "--ctle-values",
+        default=",".join(f"{value:g}" for value in DEFAULT_CTLE_VALUES),
+        help="comma-separated CTLE peaking values in dB; duplicates removed, sorted (default: 0,2,4,6,8,10,12)",
+    )
+    design.add_argument(
+        "--ffe-taps",
+        default=",".join(str(value) for value in DEFAULT_FFE_TAPS),
+        help="comma-separated FFE tap counts; duplicates removed, sorted (default: 0..7)",
+    )
+    design.add_argument(
+        "--csv",
+        default="serdeslab_out/design.csv",
+        help="CSV output path (default: serdeslab_out/design.csv)",
+    )
+    design.set_defaults(func=command_design)
 
     return parser
 

@@ -10,11 +10,17 @@ CTLE 6 dB, 7-tap least-squares FFE, 30 dB SNR, 1e-12 target SER.
 
 The sweep plate uses channel BW 0.20-0.40x baud and SNR 20-32 dB, with 6,000
 symbols per point, 16 samples/UI, and the same CTLE and FFE settings.
+
+The design grid searches CTLE peaking 0-12 dB and FFE length 0-7 taps at the
+demo channel (0.35x baud, 30 dB SNR), 24,000 symbols, 32 samples/UI and no DFE.
+The lab and design datasets therefore share the demo symbol length and sampling;
+the field sweep stays at its quicker 6,000-symbol / 16-sample grid.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,8 +30,8 @@ matplotlib.use("Agg")
 import numpy as np
 from PIL import Image
 
-from serdeslab import LinkConfig, sweep_link
-from serdeslab.labels import format_rate
+from serdeslab import LinkConfig, design_link, sweep_link
+from serdeslab.labels import format_rate, scenario_line
 from serdeslab.labdata import LabStage, build_lab_dataset, write_lab_dataset
 from serdeslab.plotting import plot_sweep
 
@@ -47,7 +53,13 @@ WEBP_SOURCES = (
     ("eye_pam4_stages.png", "eye_pam4_stages.webp"),
     ("bathtub_pam4.png", "bathtub_pam4.webp"),
     ("sweep_pam4_plate.png", "sweep_pam4_plate.webp"),
+    ("design_pam4.png", "design_pam4.webp"),
+    ("design_pam4_mobile.png", "design_pam4_mobile.webp"),
 )
+DESIGN_TARGETS = (1e-3, 1e-4, 1e-6, 1e-9, 1e-12)
+DESIGN_DEFAULT_TARGET = 1e-12
+DESIGN_CSV = "design_pam4.csv"
+DESIGN_JSON = "design.json"
 
 
 def build_stages(base: LinkConfig) -> list[LabStage]:
@@ -142,6 +154,79 @@ def build_sweep_assets(
     print(f"Wrote {plate}")
 
 
+def build_design_assets(
+    data_dir: Path,
+    *,
+    n_symbols: int,
+    sps: int,
+    n_offsets: int,
+) -> None:
+    config = LinkConfig(
+        n_symbols=n_symbols,
+        sps=sps,
+        seed=7,
+        dfe_taps=0,
+    )
+    result = design_link(
+        config,
+        target_ser=DESIGN_DEFAULT_TARGET,
+        n_offsets=n_offsets,
+        progress=lambda done, total: (
+            print(f"  design search {done}/{total}", flush=True)
+            if done == total or done % 7 == 0
+            else None
+        ),
+    )
+    csv_path = result.write_csv(data_dir / DESIGN_CSV)
+    candidates = [
+        {
+            "ctle_db": point.ctle_db,
+            "ffe_taps": point.ffe_taps,
+            "measured_ser": point.measured_ser,
+            "gaussian_ser_center": point.gaussian_ser_center,
+            "eye_height": point.eye_height,
+            "eye_width": point.eye_width,
+        }
+        for point in result.points
+    ]
+    payload = {
+        "schema_version": 1,
+        "scenario": {
+            "title": "PAM4 112 GBd",
+            "description": scenario_line(config),
+            "modulation": config.modulation,
+            "baud": config.baud,
+            "n_symbols": config.n_symbols,
+            "sps": config.sps,
+            "prbs_order": config.prbs_order,
+            "channel_bw": config.channel_bw,
+            "snr_db": config.snr_db,
+            "dfe_taps": config.dfe_taps,
+            "seed": config.seed,
+            "training_fraction": config.training_fraction,
+            "eval_symbols": config.n_symbols
+            - int(config.n_symbols * config.training_fraction),
+        },
+        "search": {
+            "ctle_db": result.ctle_values.tolist(),
+            "ffe_taps": result.ffe_taps.tolist(),
+            "targets": list(DESIGN_TARGETS),
+            "default_target": DESIGN_DEFAULT_TARGET,
+            "criterion": "measured SER and Gaussian-fit SER are both at or below the target",
+            "n_offsets": n_offsets,
+            "ffe_delay": "taps // 2 per candidate",
+        },
+        "candidates": candidates,
+    }
+    json_path = data_dir / DESIGN_JSON
+    json_path.write_text(
+        json.dumps(payload, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    print(f"Wrote {csv_path}")
+    print(f"Wrote {json_path}")
+
+
 def build_webps(images_dir: Path) -> None:
     for source_name, target_name in WEBP_SOURCES:
         source = images_dir / source_name
@@ -171,10 +256,28 @@ def main() -> int:
     parser.add_argument("--sweep-symbols", type=int, default=6000)
     parser.add_argument("--sweep-sps", type=int, default=16)
     parser.add_argument("--sweep-bathtub-points", type=int, default=61)
+    parser.add_argument("--design-symbols", type=int, default=24000)
+    parser.add_argument("--design-sps", type=int, default=32)
+    parser.add_argument("--design-bathtub-points", type=int, default=61)
     parser.add_argument(
         "--skip-sweep",
         action="store_true",
         help="do not rebuild the sweep plate and CSV",
+    )
+    parser.add_argument(
+        "--skip-design",
+        action="store_true",
+        help="do not rebuild the CTLE/FFE design search data",
+    )
+    parser.add_argument(
+        "--only-design",
+        action="store_true",
+        help="rebuild only the design search data and CSV",
+    )
+    parser.add_argument(
+        "--only-webp",
+        action="store_true",
+        help="only rebuild the WebP fallback conversions",
     )
     parser.add_argument(
         "--skip-webp",
@@ -187,14 +290,26 @@ def main() -> int:
     images_dir = lab_out.parent.parent / "images"
     data_dir = lab_out.parent
 
-    build_lab_assets(lab_out, args.traces, args.trace_points)
-    if not args.skip_sweep:
-        build_sweep_assets(
-            images_dir,
+    if args.only_webp:
+        build_webps(images_dir)
+        return 0
+
+    if not args.only_design:
+        build_lab_assets(lab_out, args.traces, args.trace_points)
+        if not args.skip_sweep:
+            build_sweep_assets(
+                images_dir,
+                data_dir,
+                n_symbols=args.sweep_symbols,
+                sps=args.sweep_sps,
+                n_offsets=args.sweep_bathtub_points,
+            )
+    if not args.skip_design:
+        build_design_assets(
             data_dir,
-            n_symbols=args.sweep_symbols,
-            sps=args.sweep_sps,
-            n_offsets=args.sweep_bathtub_points,
+            n_symbols=args.design_symbols,
+            sps=args.design_sps,
+            n_offsets=args.design_bathtub_points,
         )
     if not args.skip_webp:
         build_webps(images_dir)

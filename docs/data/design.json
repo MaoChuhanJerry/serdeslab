@@ -1,0 +1,500 @@
+{
+  "schema_version": 1,
+  "scenario": {
+    "title": "PAM4 112 GBd",
+    "description": "PRBS15 | 24,000 symbols | 32 samples/UI | channel BW 0.35x baud, order 2 | SNR 30 dB",
+    "modulation": "pam4",
+    "baud": 112000000000.0,
+    "n_symbols": 24000,
+    "sps": 32,
+    "prbs_order": 15,
+    "channel_bw": 0.35,
+    "snr_db": 30.0,
+    "dfe_taps": 0,
+    "seed": 7,
+    "training_fraction": 0.5,
+    "eval_symbols": 12000
+  },
+  "search": {
+    "ctle_db": [
+      0.0,
+      2.0,
+      4.0,
+      6.0,
+      8.0,
+      10.0,
+      12.0
+    ],
+    "ffe_taps": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "targets": [
+      0.001,
+      0.0001,
+      1e-06,
+      1e-09,
+      1e-12
+    ],
+    "default_target": 1e-12,
+    "criterion": "measured SER and Gaussian-fit SER are both at or below the target",
+    "n_offsets": 61,
+    "ffe_delay": "taps // 2 per candidate"
+  },
+  "candidates": [
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 0,
+      "measured_ser": 0.06625,
+      "gaussian_ser_center": 0.06518390245216783,
+      "eye_height": -0.6565322403688958,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 0,
+      "measured_ser": 0.00275,
+      "gaussian_ser_center": 0.006558710485179036,
+      "eye_height": -0.045494738211237395,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 0,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 7.193717475879175e-05,
+      "eye_height": 0.4543045765354432,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 0,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.3610916935634153e-05,
+      "eye_height": 0.6830518799501917,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 0,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 0.0001446791300840763,
+      "eye_height": 0.6247042188755125,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 0,
+      "measured_ser": 0.0006666666666666666,
+      "gaussian_ser_center": 0.0012323329782617815,
+      "eye_height": 0.38109103194030036,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 0,
+      "measured_ser": 0.0026666666666666666,
+      "gaussian_ser_center": 0.0031792783454473233,
+      "eye_height": 0.13369517328558045,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 1,
+      "measured_ser": 0.010583333333333333,
+      "gaussian_ser_center": 0.024654037380621656,
+      "eye_height": -0.770813998827238,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 1,
+      "measured_ser": 0.00016666666666666666,
+      "gaussian_ser_center": 0.002606549733962125,
+      "eye_height": -0.049525317634814936,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 1,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 6.75298951719394e-05,
+      "eye_height": 0.45709141861773617,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 1,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 5.903438695888469e-06,
+      "eye_height": 0.6472044002137786,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 1,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.9839710729067353e-05,
+      "eye_height": 0.5623365516954401,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 1,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 0.00023731527570720635,
+      "eye_height": 0.3328417207655294,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 1,
+      "measured_ser": 0.0009166666666666666,
+      "gaussian_ser_center": 0.001037518208914079,
+      "eye_height": 0.11716698578324114,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 2,
+      "measured_ser": 0.00016666666666666666,
+      "gaussian_ser_center": 0.014419191070010311,
+      "eye_height": -0.5378266514558918,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 2,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 0.0006412329302311148,
+      "eye_height": 0.1974963099769922,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 2,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 2.816777700713408e-05,
+      "eye_height": 0.5303513614483175,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 2,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 3.1583184352361705e-06,
+      "eye_height": 0.68359204627674,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 2,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.9833269593874576e-05,
+      "eye_height": 0.5621249589814271,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 2,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 0.0002365807081716908,
+      "eye_height": 0.33255611003973895,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 2,
+      "measured_ser": 0.0009166666666666666,
+      "gaussian_ser_center": 0.0010383242970306728,
+      "eye_height": 0.11728616366124367,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 3,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.6507125671471392e-07,
+      "eye_height": 0.8359293274299207,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 3,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 3.397343241483264e-07,
+      "eye_height": 0.7984788128125655,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 3,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.3146291561801766e-06,
+      "eye_height": 0.730732989767461,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 3,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 2.8852289795565804e-06,
+      "eye_height": 0.6885343337837107,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 3,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.711377612511158e-05,
+      "eye_height": 0.5740701726756785,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 3,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 0.00011285370299421457,
+      "eye_height": 0.4182933158333255,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 3,
+      "measured_ser": 0.0005,
+      "gaussian_ser_center": 0.0008834383203053567,
+      "eye_height": 0.14687410536197953,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 4,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.362961093005397e-07,
+      "eye_height": 0.8450541407670897,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 4,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 3.1494013615216344e-07,
+      "eye_height": 0.802620310874619,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 4,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.3129444654925664e-06,
+      "eye_height": 0.7309667305118577,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 4,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 2.9010412597956135e-06,
+      "eye_height": 0.6883961139355462,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 4,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.7136621996395727e-05,
+      "eye_height": 0.5743027213297923,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 4,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 0.0001128155956773637,
+      "eye_height": 0.41835311051206814,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 4,
+      "measured_ser": 0.0005,
+      "gaussian_ser_center": 0.0008825421522358283,
+      "eye_height": 0.14637372797397585,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 5,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 9.25990592104171e-25,
+      "eye_height": 1.4061208734614445,
+      "eye_width": 0.09944466825082357
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 5,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 8.787329609911261e-22,
+      "eye_height": 1.3713875790207217,
+      "eye_width": 0.09959877014596363
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 5,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 3.1231507130405587e-18,
+      "eye_height": 1.2986510220037193,
+      "eye_width": 0.1122261520832428
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 5,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 6.080012150493733e-14,
+      "eye_height": 1.190607724862272,
+      "eye_width": 0.0942546239621627
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 5,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.825220696197446e-10,
+      "eye_height": 1.045419961784101,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 5,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 2.4791975595846047e-07,
+      "eye_height": 0.8153915310971724,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 5,
+      "measured_ser": 8.333333333333333e-05,
+      "gaussian_ser_center": 2.8943869489463153e-05,
+      "eye_height": 0.5374103421952237,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 6,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 8.95737344299514e-25,
+      "eye_height": 1.406258313622864,
+      "eye_width": 0.09952817171902362
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 6,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 8.78097936204274e-22,
+      "eye_height": 1.371397803836069,
+      "eye_width": 0.0996215718974751
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 6,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 3.1406324187419384e-18,
+      "eye_height": 1.29863407335229,
+      "eye_width": 0.1122401681999818
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 6,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 6.143007317330667e-14,
+      "eye_height": 1.1904188948641103,
+      "eye_width": 0.09425569234374298
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 6,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.8266622182548118e-10,
+      "eye_height": 1.0454266799821041,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 6,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 2.5168459027676687e-07,
+      "eye_height": 0.8150343889103997,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 6,
+      "measured_ser": 8.333333333333333e-05,
+      "gaussian_ser_center": 2.890591254604141e-05,
+      "eye_height": 0.5374930777773459,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 0.0,
+      "ffe_taps": 7,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 3.3303841574373716e-27,
+      "eye_height": 1.436682218452592,
+      "eye_width": 0.10367624697893771
+    },
+    {
+      "ctle_db": 2.0,
+      "ffe_taps": 7,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 3.397232291598459e-22,
+      "eye_height": 1.3787188211011387,
+      "eye_width": 0.10094602188479485
+    },
+    {
+      "ctle_db": 4.0,
+      "ffe_taps": 7,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 2.9200199409058446e-18,
+      "eye_height": 1.2990840687438463,
+      "eye_width": 0.11252528849690578
+    },
+    {
+      "ctle_db": 6.0,
+      "ffe_taps": 7,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 6.119014619584035e-14,
+      "eye_height": 1.190418487269364,
+      "eye_width": 0.09423730578754295
+    },
+    {
+      "ctle_db": 8.0,
+      "ffe_taps": 7,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 1.7606645269269272e-10,
+      "eye_height": 1.0459304772395477,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 10.0,
+      "ffe_taps": 7,
+      "measured_ser": 0.0,
+      "gaussian_ser_center": 2.4105545435083214e-07,
+      "eye_height": 0.8177119594595621,
+      "eye_width": 0.0
+    },
+    {
+      "ctle_db": 12.0,
+      "ffe_taps": 7,
+      "measured_ser": 8.333333333333333e-05,
+      "gaussian_ser_center": 2.8616390270155123e-05,
+      "eye_height": 0.5381595010972182,
+      "eye_width": 0.0
+    }
+  ]
+}
